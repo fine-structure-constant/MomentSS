@@ -79,12 +79,14 @@ function App() {
       <div className="privacy-ribbon"><span /><strong>{t('app.noUpload')}</strong><span>{t('app.draftLocal')}</span></div>
 
       <div id="main" className="tool-surface">
-        {library.ready && <ProjectManager library={library} onToast={showToast} />}
+        {library.projects.length > 0 && <ProjectManager library={library} onToast={showToast} />}
+        <div id="project-workspace" className="project-workspace" role="tabpanel" aria-labelledby={`project-tab-${library.projectId}`}>
         {!library.ready ? <div className="resource-loading" role={library.loadError ? 'alert' : 'status'}><div>{t(library.loadError ? 'resource.readError' : 'resource.loading')}{library.loadError && <button type="button" className="secondary-button" onClick={() => window.location.reload()}>{t('resource.refresh')}</button>}</div></div> : <>
           {activeTool === 'stitch' && <StitchTool key={library.projectId} library={library} onToast={showToast} onCover={(id) => { setCoverCompositionId(id); setActiveTool('cover') }} />}
           {activeTool === 'cover' && <CoverTool key={library.projectId} library={library} initialCompositionId={coverCompositionId} onResources={() => setActiveTool('stitch')} onToast={showToast} />}
           {activeTool === 'grid' && <GridTool key={library.projectId} onToast={showToast} library={library} />}
         </>}
+        </div>
       </div>
 
       <StatusToast message={toast} onDismiss={() => setToast(null)} />

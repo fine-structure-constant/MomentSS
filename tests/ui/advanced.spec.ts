@@ -53,7 +53,7 @@ test('project package restores independently into a new task', async ({ page }) 
   if (!await page.getByRole('button', { name: '从项目包恢复为新任务', exact: true }).isVisible()) await page.getByRole('button', { name: '管理任务', exact: true }).click()
   await page.getByLabel('从项目包恢复为新任务', { exact: true }).setInputFiles(path)
   await expect(page.locator('.resource-tile')).toHaveCount(1)
-  await expect(page.getByRole('combobox', { name: '当前排版任务', exact: true })).not.toHaveValue('legacy')
+  await expect(page.locator('.project-tabs [role=tab][aria-selected=true]')).not.toHaveAttribute('data-project-id', 'legacy')
 })
 
 test('a second tab cannot overwrite the owner and reopens saved resources after the owner closes', async ({ page, context }) => {

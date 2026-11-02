@@ -21,5 +21,5 @@ export function EmojiPopover({ anchor, id, onClose, onInsert, style }: { anchor:
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); window.visualViewport?.removeEventListener('resize', place); window.visualViewport?.removeEventListener('scroll', place); document.removeEventListener('pointerdown', outside) }
   }, [anchor, onClose])
   const owner = anchor.current?.closest('[role="dialog"]') ?? document.body
-  return createPortal(<div ref={panel} className="emoji-popover" style={{ position: 'fixed', ...position }}><EmojiPicker id={id} onClose={onClose} onInsert={onInsert} style={style} /></div>, owner)
+  return createPortal(<div ref={panel} className="emoji-popover" data-compact={position.maxHeight < 300 || undefined} style={{ position: 'fixed', ...position, height: position.maxHeight }}><EmojiPicker id={id} onClose={onClose} onInsert={onInsert} style={style} /></div>, owner)
 }

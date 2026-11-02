@@ -1,4 +1,5 @@
-import emojiAssets from './emojiAssets.json'
+import { emojiAssetPaths } from './emojiInventory'
+import { cacheDownloads } from './cacheDownloads'
 
 import { PLUGIN_IDS, type PluginId } from './featureCatalog'
 export { PLUGIN_IDS, type PluginId } from './featureCatalog'
@@ -38,8 +39,7 @@ export async function loadFeature<T>(id: PluginId, loader: () => Promise<T>, key
   }
   return modules.get(token) as Promise<T>
 }
-const graphics = (style: string) => Object.values(emojiAssets).flatMap((entry) => Object.entries(entry).filter(([key]) => key === style).map(([, url]) => url))
-const developmentPacks = (): Record<PluginId, PluginPack> => Object.fromEntries(PLUGIN_IDS.map((id) => [id, { files: id === 'font-rounded' ? ['/fonts/MomentRounded-v1.woff2'] : id === 'font-sans' ? ['/fonts/MomentSans-v1.woff2'] : id.startsWith('emoji-') ? graphics(id === 'emoji-twemoji' ? 'twemoji-v17' : 'fluent-v1') : [], bytes: 0 }])) as Record<PluginId, PluginPack>
+const developmentPacks = (): Record<PluginId, PluginPack> => Object.fromEntries(PLUGIN_IDS.map((id) => [id, { files: id === 'font-rounded' ? ['/fonts/MomentRounded-v1.woff2'] : id === 'font-sans' ? ['/fonts/MomentSans-v1.woff2'] : id === 'emoji-twemoji' || id === 'emoji-fluent' ? emojiAssetPaths(id === 'emoji-twemoji' ? 'twemoji-v17' : 'fluent-v1') : [], bytes: 0 }])) as Record<PluginId, PluginPack>
 export function featureManifest(): Promise<FeatureManifest> {
   if (!import.meta.env.PROD) return Promise.resolve({ build: 'development', version: 'development', core: [], files: [], plugins: developmentPacks() })
   // Older workers cache this path indefinitely. Bind requests to the running entry
@@ -59,14 +59,7 @@ export function installPlugin(id: PluginId): Promise<void> {
     const { files } = (await featureManifest()).plugins[id]
     const cache = typeof caches === 'undefined' ? null : await caches.open(PLUGIN_CACHE)
     publish(id, { total: files.length })
-    for (const [index, url] of files.entries()) {
-      if (!await cache?.match(url, { ignoreVary: true })) {
-        const response = await fetch(url, { signal: AbortSignal.timeout(45000) })
-        if (!response.ok || response.headers.get('Content-Type')?.includes('text/html')) throw new Error('plugin-download-failed')
-        if (cache) await cache.put(url, response)
-      }
-      publish(id, { completed: index + 1 })
-    }
+    await cacheDownloads(files, () => cache, (completed) => publish(id, { completed }))
     setPluginEnabled(id, true); publish(id, { phase: 'ready' })
   })().catch((error) => { publish(id, { phase: 'error' }); throw error }).finally(() => installs.delete(id)))
   return installs.get(id)!

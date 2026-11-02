@@ -1,11 +1,13 @@
 import type { Locale } from '../i18n/types'
+import { loadFeature } from './featurePlugins'
+import { splitGraphemes } from './textInput'
 
-export const EMOJI_CATEGORIES = ['faces', 'nature', 'food', 'travel', 'symbols'] as const
+export const EMOJI_CATEGORIES = ['faces', 'people', 'nature', 'food', 'travel', 'activities', 'objects', 'symbols', 'flags'] as const
 export type EmojiCategory = typeof EMOJI_CATEGORIES[number]
 export interface EmojiEntry { value: string; category: EmojiCategory; names: Record<Locale, string> }
 
 // A compact offline palette; pasted and system-keyboard emoji remain unrestricted.
-const groups: Record<EmojiCategory, Array<[string, string, string, string]>> = {
+const groups: Partial<Record<EmojiCategory, Array<[string, string, string, string]>>> = {
   faces: [
     ['😀', '开心 笑脸', '開心 笑臉', 'happy smile'], ['😄', '大笑 高兴', '大笑 高興', 'laugh joy'],
     ['😊', '微笑 害羞', '微笑 害羞', 'smile blush'], ['🥰', '喜欢 爱心', '喜歡 愛心', 'love hearts'],
@@ -59,22 +61,23 @@ const groups: Record<EmojiCategory, Array<[string, string, string, string]>> = {
   ],
 }
 
-export const EMOJI_ENTRIES: EmojiEntry[] = EMOJI_CATEGORIES.flatMap((category) => groups[category].map(([value, zhCN, zhTW, en]) => ({
+export const EMOJI_ENTRIES: EmojiEntry[] = EMOJI_CATEGORIES.flatMap((category) => (groups[category] ?? []).map(([value, zhCN, zhTW, en]) => ({
   value, category, names: { 'zh-CN': zhCN, 'zh-TW': zhTW, en },
 })))
 
-export function searchEmoji(query: string, category: EmojiCategory): EmojiEntry[] {
+export function searchEmoji(query: string, category: EmojiCategory, entries = EMOJI_ENTRIES): EmojiEntry[] {
   const normalized = query.trim().toLocaleLowerCase()
-  return EMOJI_ENTRIES.filter((entry) => normalized
+  return entries.filter((entry) => normalized
     ? [entry.value, ...Object.values(entry.names)].some((name) => name.toLocaleLowerCase().includes(normalized))
     : entry.category === category)
 }
+export const loadEmojiCatalog = () => loadFeature('emoji-catalog', () => import('./emojiCatalog')).then((module) => module.catalog)
 
 const RECENT_KEY = 'liubai-recent-emoji'
 export function readRecentEmoji(): string[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
-    return Array.isArray(stored) ? [...new Set(stored.filter((value) => typeof value === 'string' && EMOJI_ENTRIES.some((entry) => entry.value === value)))].slice(0, 7) : []
+    return Array.isArray(stored) ? [...new Set(stored.filter((value) => typeof value === 'string' && value.length < 64 && splitGraphemes(value).length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(value)))].slice(0, 7) : []
   } catch { return [] }
 }
 

@@ -1,3 +1,4 @@
+import { cacheDownloads } from '../lib/cacheDownloads'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { featureManifest, PLUGIN_IDS, PLUGIN_CACHE, pluginSnapshot, subscribePlugins, type FeatureManifest } from '../lib/featurePlugins'
 import { useI18n } from '../i18n'
@@ -42,20 +43,7 @@ export function OfflinePanel({ library }: { library: ResourceLibrary }) {
       const cache = await caches.open('momentss-' + manifest.build)
       const pluginCache = await caches.open(PLUGIN_CACHE)
       const optional = new Set(Object.values(manifest.plugins).flatMap((pack) => pack.files))
-      let current = 0, next = 0
-      const worker = async () => {
-        while (next < selected.length) {
-          const url = selected[next++]
-          const target = optional.has(url) ? pluginCache : cache
-          if (!await target.match(url)) {
-            const response = await fetch(url, { cache: 'reload', signal: AbortSignal.timeout(45000) })
-            if (!response.ok || url !== '/' && response.headers.get('Content-Type')?.includes('text/html')) throw new Error('offline-resource-missing')
-            await target.put(url, response)
-          }
-          setProgress(++current)
-        }
-      }
-      await Promise.all([worker(), worker()])
+      await cacheDownloads(selected, (url) => optional.has(url) ? pluginCache : cache, setProgress)
       await cache.put('/__offline_ready__', new Response(manifest.build)); setReady(latestScope.current === scope)
     } catch { setError(true); setReady(false) } finally { setProgress(null) }
   }

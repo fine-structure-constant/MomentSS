@@ -90,3 +90,9 @@ Keyboard operability, visible focus, readable contrast, semantic labels, touch t
 - Extensions provide opt-in settings, shared request deduplication, download progress, retry and cache removal. HEIC is off by default; retain pending files and offer enable-and-retry without losing valid batch imports.
 - Automatic offline installation fetches core assets only. Explicit offline preparation includes enabled extension packs; validate the selected files before displaying readiness. Preserve the optional cache across app updates, prune obsolete hashed chunks and contain old manifest schemas.
 - Keep the task selector native and progressively enhance its menu. Group layer selection/insertion and style transfer into a compact two-column toolbar with full accessible labels and touch targets.
+
+## Task tabs and expanded Emoji (2026-11-02)
+
+- Replace the task dropdown with accessible browser-style tabs, stable ordering, horizontal overflow navigation and recoverable closing. Flush edits before switching, keep tasks isolated, and create a blank task when the final tab closes.
+- Expand the picker to 1,907 base/legacy emoji with nine categories and CLDR search labels. Use 1,907 Twemoji and 1,595 Fluent assets; expose explicit system fallback for unavailable artwork. Full skin-tone variants are not advertised.
+- Keep the full catalog in its own optional chunk, keep art out of startup prefetch, batch rendered entries, and cap pack downloads at six workers. Settle outstanding downloads before exposing retry and avoid duplicate cache writes by the app and worker.

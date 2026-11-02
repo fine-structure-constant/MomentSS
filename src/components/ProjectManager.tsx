@@ -1,12 +1,15 @@
 import { PluginPanel } from './PluginPanel'
-import { Archive, Copy, FolderOpen, Pencil, Plus, X } from 'lucide-react'
-import { useState } from 'react'
+import { Archive, Copy, Pencil, Plus, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { ResourceLibrary } from '../hooks/useResourceLibrary'
 import type { ToastMessage } from './StatusToast'
 import { useI18n } from '../i18n'
 import { useConfirmDialog } from './ConfirmDialog'
 import { ProjectStorage } from './ProjectStorage'
 import { OfflinePanel } from './OfflinePanel'
+import { ProjectTabs } from './ProjectTabs'
+import { adjacentProject, visibleProjects } from '../lib/projectTabs'
+import type { Project } from '../types'
 
 export function ProjectManager({ library, onToast }: { library: ResourceLibrary; onToast: (toast: ToastMessage) => void }) {
   const { t } = useI18n()
@@ -15,6 +18,7 @@ export function ProjectManager({ library, onToast }: { library: ResourceLibrary;
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+  useEffect(() => { setOpen(false); setRenaming(false); setName('') }, [library.projectId])
   const active = library.projects.find((project) => project.id === library.projectId)
   const label = (project: NonNullable<typeof active>) => project.name || t('project.legacy')
   const perform = async (operation: () => Promise<void>) => {
@@ -22,11 +26,20 @@ export function ProjectManager({ library, onToast }: { library: ResourceLibrary;
     try { await operation() } catch { onToast({ text: t('project.switchError'), tone: 'warning' }) }
     finally { setBusy(false) }
   }
+  const closeTab = (project: Project) => void perform(async () => {
+    if (project.id === library.projectId) {
+      const next = adjacentProject(library.projects, project.id)
+      if (next) await library.switchProject(next.id)
+      else await library.createProject(t('project.newName', { number: library.projects.length + 1 }))
+    }
+    await library.updateProject({ ...project, archivedAt: Date.now() })
+    onToast({ text: t('project.tabClosed', { name: label(project) }), tone: 'info', action: { label: t('common.undo'), onAction: () => void perform(async () => { await library.updateProject({ ...project, archivedAt: undefined }); await library.switchProject(project.id) }) } })
+  })
   return <div className="project-manager">
-    <label><FolderOpen size={17} aria-hidden="true" /><span className="visually-hidden">{t('project.current')}</span><select value={library.projectId} disabled={busy || library.switching} onChange={(event) => { const id = event.currentTarget.value; void perform(() => library.switchProject(id)) }}>{library.projects.filter((project) => !project.archivedAt).map((project) => <option key={project.id} value={project.id}>{label(project)}</option>)}</select></label>
-    <button type="button" className="icon-button" aria-label={t('project.create')} title={t('project.create')} disabled={busy || library.switching} onClick={() => void perform(() => library.createProject(t('project.newName', { number: library.projects.length + 1 })))}><Plus size={18} /></button>
-    <button type="button" className="text-button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{t('project.manage')}</button>
-    <OfflinePanel library={library} /><PluginPanel />
+    <ProjectTabs projects={visibleProjects(library.projects)} activeId={library.projectId} disabled={busy || library.switching || !library.ready} onSelect={(id) => void perform(() => library.switchProject(id))} onClose={closeTab} />
+    <button type="button" className="icon-button" aria-label={t('project.create')} title={t('project.create')} disabled={busy || library.switching || !library.ready} onClick={() => void perform(() => library.createProject(t('project.newName', { number: library.projects.length + 1 })))}><Plus size={18} /></button>
+    <div className="project-manager__tools"><button type="button" className="text-button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{t('project.manage')}</button>
+    <OfflinePanel library={library} /><PluginPanel /></div>
     {open && active && <div className="project-manager__panel">
       <div className="panel-heading"><strong>{t('project.manage')}</strong><button type="button" className="icon-button" aria-label={t('common.close')} onClick={() => setOpen(false)}><X size={16} /></button></div>
       {renaming ? <form className="project-rename" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void perform(async () => { await library.updateProject({ ...active, name: name.trim().slice(0, 80), updatedAt: Date.now() }); setRenaming(false) }) }}><input autoFocus aria-label={t('project.name')} value={name} maxLength={80} onChange={(event) => setName(event.currentTarget.value)} /><button className="secondary-button" type="submit" disabled={busy || !name.trim()}>{t('common.done')}</button></form>

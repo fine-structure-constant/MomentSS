@@ -1,4 +1,5 @@
-import assets from './emojiAssets.json'
+import { emojiArtwork } from './emojiInventory'
+export { emojiArtwork } from './emojiInventory'
 import { splitGraphemes } from './textInput'
 import type { TextAppearance } from '../types'
 import { loadFeature } from './featurePlugins'
@@ -6,10 +7,6 @@ import { loadFeature } from './featurePlugins'
 export const EMOJI_STYLES = ['native', 'twemoji-v17', 'fluent-v1'] as const
 const images = new Map<string, HTMLImageElement>()
 const pending = new Map<string, Promise<void>>()
-export function emojiArtwork(value: string, style?: string): string | undefined {
-  if (!style || style === 'native') return undefined
-  return (assets as Record<string, Record<string, string>>)[value]?.[style]
-}
 export function loadedEmoji(url: string) { return images.get(url) }
 export function emojiUrls(styles: TextAppearance[]): string[] {
   return [...new Set(styles.flatMap((style) => splitGraphemes(style.text).map((value) => emojiArtwork(value, style.emojiStyle)).filter((url): url is string => !!url)))]

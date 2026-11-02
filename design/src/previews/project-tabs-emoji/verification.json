@@ -1,0 +1,24 @@
+[
+  {
+    "name": "desktop",
+    "errors": [],
+    "overflow": false,
+    "picker": {
+      "x": 1067,
+      "y": 375,
+      "width": 340,
+      "height": 380
+    }
+  },
+  {
+    "name": "mobile",
+    "errors": [],
+    "overflow": false,
+    "picker": {
+      "x": 34,
+      "y": 456,
+      "width": 340,
+      "height": 380
+    }
+  }
+]

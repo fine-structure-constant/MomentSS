@@ -1,4 +1,13 @@
 {
+  "unicode": {
+    "version": "16.0",
+    "source": "https://unicode.org/Public/emoji/16.0/emoji-test.txt"
+  },
+  "cldr": {
+    "revision": "46.1.0",
+    "source": "https://github.com/unicode-org/cldr-json",
+    "license": "Unicode-3.0"
+  },
   "twemoji": {
     "revision": "v17.0.3",
     "source": "https://github.com/jdecked/twemoji",
@@ -11,8 +20,9 @@
     "license": "MIT",
     "attribution": "Microsoft Corporation, unmodified"
   },
+  "catalog_entries": 1907,
   "coverage": {
-    "twemoji-v17": 84,
-    "fluent-v1": 80
+    "twemoji-v17": 1907,
+    "fluent-v1": 1595
   }
 }

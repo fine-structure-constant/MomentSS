@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Plugin } from 'vite'
 import { PLUGIN_IDS, type PluginId } from '../src/lib/featureCatalog.ts'
@@ -17,7 +17,7 @@ export function offlinePlugin(): Plugin {
       return seen
     }
     const initial = new Set(chunks.filter((chunk) => chunk.isEntry).flatMap((chunk) => [...closure(chunk.fileName)]))
-    const patterns: Partial<Record<PluginId, RegExp>> = { 'rich-text': /\/components\/RichTextEditor\.tsx$/, markdown: /\/lib\/markdownParser\.ts$/, heic: /\/heic-to\//, 'photo-metadata': /\/exifr\// }
+    const patterns: Partial<Record<PluginId, RegExp>> = { 'rich-text': /\/components\/RichTextEditor\.tsx$/, markdown: /\/lib\/markdownParser\.ts$/, heic: /\/heic-to\//, 'photo-metadata': /\/exifr\//, 'emoji-catalog': /\/lib\/emojiCatalog\.ts$/ }
     groups = Object.fromEntries(Object.entries(patterns).map(([id, pattern]) => [id, [...new Set(chunks.filter((chunk) => pattern.test(chunk.facadeModuleId?.replace(/\\/g, '/') ?? '')).flatMap((chunk) => [...closure(chunk.fileName)]))].filter((file) => !initial.has(file)).map((file) => '/' + file)]))
   }, closeBundle() {
     const scan = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? scan(join(folder, entry.name)) : [join(folder, entry.name).replace(/\\/g, '/')])
@@ -28,7 +28,7 @@ export function offlinePlugin(): Plugin {
     const build = createHash('sha256').update(html).update(version).digest('hex').slice(0, 16)
     const plugins = Object.fromEntries(PLUGIN_IDS.map((id) => {
       const paths = groups[id] ?? files.filter((file) => id === 'font-rounded' ? file === '/fonts/MomentRounded-v1.woff2' : id === 'font-sans' ? file === '/fonts/MomentSans-v1.woff2' : id === 'emoji-twemoji' ? file.startsWith('/emoji/twemoji-v17/') : id === 'emoji-fluent' ? file.startsWith('/emoji/fluent-v1/') : false)
-      return [id, { files: paths, bytes: paths.reduce((sum, path) => sum + readFileSync('dist' + path).length, 0) }]
+      return [id, { files: paths, bytes: paths.reduce((sum, path) => sum + statSync('dist' + path).size, 0) }]
     }))
     const optional = new Set(Object.values(plugins).flatMap((pack) => pack.files))
     const core = ['/', ...files.filter((path) => /^\/assets\/[^/]+\.(js|css)$/.test(path) && !optional.has(path)), '/app-manifest.json', '/manifest.webmanifest', '/icons/app.svg']
