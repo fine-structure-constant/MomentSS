@@ -5,6 +5,7 @@ import { I18nProvider } from './i18n'
 import { applyUiTheme, readUiTheme } from './lib/uiTheme'
 import './styles.css'
 import './themes/meridian.css'
+import './themes/workspace.css'
 
 applyUiTheme(readUiTheme())
 createRoot(document.getElementById('root')!).render(

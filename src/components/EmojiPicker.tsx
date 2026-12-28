@@ -1,3 +1,4 @@
+import { useArtworkUrl } from '../hooks/useArtworkUrl'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useI18n } from '../i18n'
@@ -5,10 +6,11 @@ import { emojiArtwork } from '../lib/emojiArt'
 import { installPlugin } from '../lib/featurePlugins'
 import { EMOJI_CATEGORIES, EMOJI_ENTRIES, loadEmojiCatalog, readRecentEmoji, rememberEmoji, searchEmoji, type EmojiCategory, type EmojiEntry } from '../lib/emoji'
 
-function Artwork({ value, src }: { value: string; src?: string }) {
+export function Artwork({ value, src: path }: { value: string; src?: string }) {
+  const src = useArtworkUrl(path)
   const [state, setState] = useState({ src, phase: 'loading' })
   const phase = state.src === src ? state.phase : 'loading'
-  return src && phase !== 'failed' ? <span className={`emoji-artwork${phase === 'ready' ? ' is-ready' : ''}`}><span aria-hidden="true">{value}</span><img src={src} alt={value} loading="lazy" decoding="async" width={26} height={26} onLoad={() => setState({ src, phase: 'ready' })} onError={() => setState({ src, phase: 'failed' })} /></span> : <>{value}</>
+  return src && phase !== 'failed' ? <span className={`emoji-artwork${phase === 'ready' ? ' is-ready' : ''}`}><span aria-hidden="true">{value}</span><img key={src} src={src} alt={value} loading="lazy" decoding="async" width={26} height={26} onLoad={() => setState({ src, phase: 'ready' })} onError={() => setState({ src, phase: 'failed' })} /></span> : <>{value}</>
 }
 const PAGE = 72
 export function EmojiPicker({ id, onInsert, onClose, style }: { id: string; onInsert: (emoji: string) => void; onClose: () => void; style?: string }) {

@@ -80,8 +80,8 @@ export async function saveToolState(tool: string, projectId: string, value: unkn
   await database((db) => commitGraphs(db, [write('drafts', `tool:${tool}:${projectId}`, value)]))
 }
 /** Restore into a fresh task in one transaction, preserving the original workspace. */
-export async function restoreProject(project: Project, draft: StitchDraft | null, assets: ImportedAsset[], saved: SavedComposition[], grid?: unknown): Promise<void> {
-  await database((db) => commitGraphs(db, [write('projects', `project:${project.id}`, project), write('drafts', draftKey(project.id), draft), write('assets', 'resource-edit-version', 1), ...saved.map((item) => write('assets', `composition:${item.id}`, item)), ...(grid ? [write('drafts', `tool:grid:${project.id}`, grid)] : [])], { key: assetKey(project.id), items: assets }))
+export async function restoreProject(project: Project, draft: StitchDraft | null, assets: ImportedAsset[], saved: SavedComposition[], grid?: unknown, cover?: unknown): Promise<void> {
+  await database((db) => commitGraphs(db, [write('projects', `project:${project.id}`, project), write('drafts', draftKey(project.id), draft), write('assets', 'resource-edit-version', 1), ...saved.map((item) => write('assets', `composition:${item.id}`, item)), ...(cover ? [write('drafts', `tool:cover:${project.id}`, cover)] : []), ...(grid ? [write('drafts', `tool:grid:${project.id}`, grid)] : [])], { key: assetKey(project.id), items: assets }))
 }
 /** Scan and collect in the same exclusive transaction, so an autosave cannot race GC. */
 export async function compactStorage(): Promise<number> {

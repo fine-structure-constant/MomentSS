@@ -1,10 +1,11 @@
+import { imageStyle, turnPhoto } from '../lib/orientation'
 import { Check, Move, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { useObjectUrl } from '../hooks/useObjectUrl'
-import { clamp, computeCropRect, cropPanRoom, resolvePhotoOverlayLayout } from '../lib/geometry'
+import { photoFrameAspect, clamp, computeCropRect, cropPanRoom, resolvePhotoOverlayLayout } from '../lib/geometry'
 import type { CropState, PhotoBlock, PhotoOverlay } from '../types'
 import { RangeField } from './Fields'
-import { CropFields } from './CropEditor'
+import { CropFields, RotateButton } from './CropEditor'
 import { TextControls } from './TextControls'
 import { useI18n } from '../i18n'
 import { PhotoTextBoxPreview } from './StitchPreview'
@@ -20,8 +21,8 @@ interface PhotoTextEditorModalProps {
   /** Frame width in output pixels; the preview converts absolute sizes against it. */
   frameWidth: number
   fallbackOverlay: PhotoOverlay
-  onCropChange: (patch: Partial<PhotoBlock>) => void
-  onCommit: (overlay: PhotoOverlay) => void
+  naturalFrame?: boolean
+  onCommit: (overlay: PhotoOverlay, photo: PhotoBlock) => void
   onRemove: () => void
   onClose: () => void
 }
@@ -34,9 +35,12 @@ function withOpacity(color: string, opacity: number): string {
 }
 
 export function PhotoTextEditorModal({
-  photo, overlay, aspect, frameWidth, fallbackOverlay, onCropChange, onCommit, onRemove, onClose,
+  photo: initial, overlay, aspect: fixedAspect, naturalFrame, frameWidth, fallbackOverlay, onCommit, onRemove, onClose,
 }: PhotoTextEditorModalProps) {
   const { t } = useI18n()
+  const [photo, setPhoto] = useState(initial)
+  const aspect = naturalFrame ? photoFrameAspect(photo) : fixedAspect
+  const onCropChange = (patch: Partial<PhotoBlock>) => setPhoto((current) => ({ ...current, ...patch }))
   const imageUrl = useObjectUrl(photo.blob)
   const previewRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -64,8 +68,20 @@ export function PhotoTextEditorModal({
     const previousOverflow = document.body.style.overflow
     const previousFocus = document.activeElement as HTMLElement | null
     document.body.style.overflow = 'hidden'
-    closeRef.current?.focus()
+    closeRef.current?.focus({ preventScroll: true })
+    const viewport = window.visualViewport
+    const size = () => {
+      const element = dialogRef.current?.parentElement
+      if (!element || !viewport) return
+      element.style.setProperty('--visible-height', viewport.height + 'px')
+      element.style.setProperty('--visible-top', viewport.offsetTop + 'px')
+    }
+    size()
+    viewport?.addEventListener('resize', size)
+    viewport?.addEventListener('scroll', size)
     return () => {
+      viewport?.removeEventListener('resize', size)
+      viewport?.removeEventListener('scroll', size)
       document.body.style.overflow = previousOverflow
       previousFocus?.focus({ preventScroll: true })
     }
@@ -131,7 +147,7 @@ export function PhotoTextEditorModal({
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+    <div className="modal-backdrop photo-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose()
     }}>
       <section ref={dialogRef} className="photo-text-modal" role="dialog" aria-modal="true" aria-labelledby="photo-text-title" onKeyDown={(event) => {
@@ -159,12 +175,7 @@ export function PhotoTextEditorModal({
               }}
               onPointerCancel={() => { panDrag.current = null }}
             >
-              {imageUrl && <img src={imageUrl} alt={photo.name} style={{
-                width: `${photo.width / rect.sw * 100}%`,
-                height: `${photo.height / rect.sh * 100}%`,
-                left: `${-rect.sx / rect.sw * 100}%`,
-                top: `${-rect.sy / rect.sh * 100}%`,
-              }} />}
+              {imageUrl && <img src={imageUrl} alt={photo.name} style={imageStyle(photo, rect)} />}
               <div
                 className="photo-text-box"
                 role="button"
@@ -208,15 +219,16 @@ export function PhotoTextEditorModal({
 
           <aside className="photo-text-controls" aria-label={t('photoText.settings')}>
             <TextControls value={draft} onChange={(patch) => setDraft({ ...draft, ...patch })} />
-            <div className="photo-position-group">
-              <h3>{t('photoText.position')}</h3>
+            <RotateButton turns={photo.turns} onRotate={() => setPhoto(turnPhoto(photo))} />
+            <details className="photo-position-group">
+              <summary>{t('flow.position')}</summary>
               <RangeField label={t('photoText.horizontal')} value={Math.round(layout.x * 100)} min={Math.round(layout.width * 50)} max={Math.round(100 - layout.width * 50)} suffix="%" onChange={(x) => updateLayout({ x: x / 100 })} />
               <RangeField label={t('photoText.vertical')} value={Math.round(layout.y * 100)} min={6} max={94} suffix="%" onChange={(y) => updateLayout({ y: y / 100 })} />
               <RangeField label={t('photoText.width')} value={Math.round(layout.width * 100)} min={28} max={94} suffix="%" onChange={(width) => updateLayout({ width: width / 100 })} />
+            </details>
+            <details className="photo-position-group">
+              <summary>{t('flow.border')}</summary>
               <RangeField label={t('photoText.opacity')} value={opacity} min={0} max={100} suffix="%" onChange={(backgroundOpacity) => setDraft({ ...draft, backgroundOpacity })} />
-            </div>
-            <div className="photo-position-group">
-              <h3>{t('photoText.container')}</h3>
               <RangeField label={t('photoText.padding')} value={boxPadding} min={0} max={72} suffix="px" onChange={(nextPadding) => setDraft({ ...draft, boxPadding: nextPadding })} />
               <label className="field">
                 <span className="field__label">{t('photoText.borderStyle')}</span>
@@ -237,17 +249,18 @@ export function PhotoTextEditorModal({
                 </>
               )}
               <RangeField label={t('photoText.radius')} value={borderRadius} min={0} max={64} suffix="px" onChange={(nextRadius) => setDraft({ ...draft, borderRadius: nextRadius })} />
-            </div>
-            <div className="photo-position-group">
-              <h3>{t('photoText.crop')}</h3>
+            </details>
+            <details className="photo-position-group">
+              <summary>{t('flow.moreCrop')}</summary>
               <CropFields source={photo} crop={crop} aspect={aspect} onChange={(next) => onCropChange({ cropZoom: next.zoom, cropX: next.x, cropY: next.y })} />
-            </div>
+            </details>
           </aside>
         </div>
 
         <footer className="photo-text-modal__footer">
-          <button type="button" className="danger-button" onClick={onRemove}><Trash2 size={17} /> {t('photoText.remove')}</button>
-          <button type="button" className="primary-button" onClick={() => onCommit(draft)}><Check size={18} /> {t('common.done')}</button>
+          {overlay && <button type="button" className="danger-button" onClick={onRemove}><Trash2 size={17} /> {t('photoText.remove')}</button>}
+          <button type="button" className="secondary-button" onClick={onClose}>{t('common.cancel')}</button>
+          <button type="button" className="primary-button" onClick={() => onCommit(draft, photo)}><Check size={18} /> {t('common.done')}</button>
         </footer>
       </section>
     </div>

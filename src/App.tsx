@@ -55,7 +55,7 @@ function App() {
               type="button"
               className={activeTool === id ? 'is-active' : ''}
               aria-current={activeTool === id ? 'page' : undefined}
-              onClick={() => setActiveTool(id)}
+              onClick={() => { setCoverCompositionId(null); setActiveTool(id) }}
             >
               <Icon aria-hidden="true" size={19} strokeWidth={1.9} />
               <span className="tool-label-long">{t(label)}</span><span className="tool-label-short">{t(short)}</span>
@@ -105,6 +105,11 @@ function App() {
         </div>
       </div>
 
+      {library.saveProblem && <div className="save-problem" role="alert">
+        <span>{t(library.saveProblem === 'quota' ? 'flow.storage' : 'flow.draftError')}</span>
+        <button className="secondary-button" onClick={() => void library.downloadProject().catch(() => showToast({ text: t('backup.failed'), tone: 'warning' }))}>{t('flow.backing')}</button>
+        <button className="icon-button" aria-label={t('common.close')} onClick={library.clearProblem}>×</button>
+      </div>}
       <StatusToast message={toast} onDismiss={() => setToast(null)} />
     </div>
   )

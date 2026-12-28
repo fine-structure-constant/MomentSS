@@ -17,12 +17,23 @@ export function parseCaptureTime(value: unknown, offset: unknown): Pick<Resource
   return { capturedLocalTime, capturedOffsetMinutes, capturedAt: utc - capturedOffsetMinutes * 60000 }
 }
 
-export async function readPhotoMetadata(file: File): Promise<ResourceMetadata> {
-  const metadata: ResourceMetadata = { originalName: file.name, importedAt: Date.now(), fileModifiedAt: file.lastModified > 0 ? file.lastModified : undefined }
-  if (!/\.(jpe?g|heic|heif|hif|png|avif)$/i.test(file.name) && !/^image\/(jpeg|heic|heif|png|avif)$/.test(file.type)) return metadata
-  try {
-    const { parse } = await loadFeature('photo-metadata', () => import('exifr'))
-    const exif = await parse(file, { pick: ['DateTimeOriginal', 'OffsetTimeOriginal', 'CreateDate'], reviveValues: false, gps: false })
-    return { ...metadata, ...parseCaptureTime(exif?.DateTimeOriginal ?? exif?.CreateDate, exif?.OffsetTimeOriginal) }
-  } catch { return metadata }
+export type CaptureDates = Map<number, ReturnType<typeof parseCaptureTime>>
+
+/** Load the optional parser once per batch. Limit EXIF reads independently of image decoding. */
+export async function readCaptureDates(files: File[], signal?: AbortSignal): Promise<CaptureDates> {
+  const dates: CaptureDates = new Map()
+  const candidates = files.map((file, index) => ({ file, index })).filter(({ file }) =>
+    /\.(jpe?g|heic|heif|hif|png|avif)$/i.test(file.name) || /^image\/(jpeg|heic|heif|png|avif)$/.test(file.type))
+  if (!candidates.length || signal?.aborted) return dates
+  const parser = await loadFeature('photo-metadata', () => import('exifr')).catch(() => null)
+  if (!parser) return dates
+  for (const { file, index } of candidates) {
+    if (signal?.aborted) break
+    try {
+      const exif = await parser.parse(file, { pick: ['DateTimeOriginal', 'OffsetTimeOriginal', 'CreateDate'], reviveValues: false, gps: false })
+      const time = parseCaptureTime(exif?.DateTimeOriginal ?? exif?.CreateDate, exif?.OffsetTimeOriginal)
+      if (time.capturedLocalTime) dates.set(index, time)
+    } catch { /* A missing or malformed date should not prevent photo import. */ }
+  }
+  return dates
 }

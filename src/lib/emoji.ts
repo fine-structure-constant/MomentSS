@@ -1,4 +1,5 @@
 import type { Locale } from '../i18n/types'
+import { catalogData } from './artworkStore'
 import { loadFeature } from './featurePlugins'
 import { splitGraphemes } from './textInput'
 
@@ -71,7 +72,7 @@ export function searchEmoji(query: string, category: EmojiCategory, entries = EM
     ? [entry.value, ...Object.values(entry.names)].some((name) => name.toLocaleLowerCase().includes(normalized))
     : entry.category === category)
 }
-export const loadEmojiCatalog = () => loadFeature('emoji-catalog', () => import('./emojiCatalog')).then((module) => module.catalog)
+export const loadEmojiCatalog = () => loadFeature('emoji-catalog', () => catalogData())
 
 const RECENT_KEY = 'liubai-recent-emoji'
 export function readRecentEmoji(): string[] {

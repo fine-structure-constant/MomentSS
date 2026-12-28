@@ -1,3 +1,4 @@
+import { RotateCw } from 'lucide-react'
 import { useEffect, useRef, type PointerEvent } from 'react'
 import type { CropState, SourceImage } from '../types'
 import { renderCropPreview } from '../lib/canvas'
@@ -50,7 +51,9 @@ export function CropEditor({ source, crop, onChange, aspect, grid, title, hint }
 
   useEffect(() => {
     if (!canvasRef.current) return
-    void renderCropPreview(canvasRef.current, source, crop, aspect, 720, grid)
+    const controller = new AbortController()
+    void renderCropPreview(canvasRef.current, source, crop, aspect, 720, grid, controller.signal)
+    return () => controller.abort()
   }, [source, crop, aspect, grid])
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -100,4 +103,11 @@ export function CropEditor({ source, crop, onChange, aspect, grid, title, hint }
       </div>
     </div>
   )
+}
+
+export function RotateButton({ turns = 0, onRotate, disabled }: { turns?: number; onRotate: () => void; disabled?: boolean }) {
+  const { t } = useI18n()
+  return <button type="button" className="secondary-button rotate-photo" disabled={disabled} aria-label={t('flow.turn')} onClick={onRotate}>
+    <RotateCw size={16} />{t('flow.turn')}<span>{turns * 90}°</span>
+  </button>
 }

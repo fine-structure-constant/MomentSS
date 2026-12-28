@@ -76,6 +76,8 @@ export interface PhotoBlock extends ResourceMetadata {
   type: 'photo'
   name: string
   blob: Blob
+  /** Dimensions refer to the oriented image. Original bytes stay unchanged. */
+  turns?: number
   width: number
   height: number
   overlay?: PhotoOverlay
@@ -127,6 +129,8 @@ export interface CropState {
 export interface SourceImage {
   name: string
   blob: Blob
+  /** Dimensions refer to the oriented image. Original bytes stay unchanged. */
+  turns?: number
   width: number
   height: number
 }
@@ -160,4 +164,25 @@ export interface SavedComposition extends ResourceMetadata {
   width: number
   height: number
   thumbnail: Blob
+}
+
+export interface CoverEdit {
+  photoId: string
+  candidates: Record<string, PhotoBlock>
+  insertAt: number
+  spacing: number
+  background: string
+}
+export interface CoverDraft {
+  activeId: string
+  edits: Record<string, CoverEdit>
+}
+
+export interface GridState {
+  source: SourceImage | null
+  crop: CropState
+  count: 4 | 6 | 9
+  size: number
+  format: 'image/jpeg' | 'image/png'
+  sourceId: string
 }

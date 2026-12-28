@@ -1,3 +1,7 @@
+import { LazyBlobImage } from '../components/LazyBlobImage'
+import { turnPhoto } from '../lib/orientation'
+import type { CaptureDates } from '../lib/photoMetadata'
+import { usePreviewFocus } from '../hooks/usePreviewFocus'
 import { installPlugin } from '../lib/featurePlugins'
 import {
   Columns2,
@@ -14,7 +18,7 @@ import {
   Trash2,
   Type,
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Activity, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { filesToPhotoBlocks, type ImportProgress } from '../lib/canvas'
 import { createComposition } from '../lib/resourceExport'
 import { createLayerFromAsset, findTextAsset, saveEditedAsset } from '../lib/assetLibrary'
@@ -43,11 +47,10 @@ import {
   type OverlayStylePreset,
   type TextStylePreset,
 } from '../lib/preferences'
-import { loadStitchWorkspace } from '../lib/storage'
 import type { ComposerBlock, ComposerSettings, ImportedAsset, PhotoBlock, PhotoOverlay, PhotoRowBlock, SavedComposition, TextBlock } from '../types'
 import { useObjectUrl } from '../hooks/useObjectUrl'
 import { FieldGroup, RangeField } from '../components/Fields'
-import { CropFields } from '../components/CropEditor'
+import { CropFields, RotateButton } from '../components/CropEditor'
 import { PhotoTextEditorModal } from '../components/PhotoTextEditorModal'
 import { TextControls } from '../components/TextControls'
 import { ResourcePanel } from '../components/ResourcePanel'
@@ -68,40 +71,62 @@ interface StitchToolProps {
 }
 
 function PhotoThumbnail({ block }: { block: PhotoBlock }) {
-  const url = useObjectUrl(block.blob)
-  return url ? <img src={url} alt="" /> : <span className="thumb-placeholder"><ImageIcon size={18} /></span>
+  const url = useObjectUrl(block.thumbnail ?? block.blob)
+  return url ? <img style={{ transform: `rotate(${(block.turns ?? 0) * 90}deg)` }} src={url} alt="" /> : <span className="thumb-placeholder"><ImageIcon size={18} /></span>
 }
 
 export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
   const { t } = useI18n()
   const { confirm, dialog } = useConfirmDialog()
-  const [blocks, setBlocks] = useState<ComposerBlock[]>([])
+  const [initial] = useState(library.getDraft)
+  const [blocks, setBlocks] = useState<ComposerBlock[]>(initial?.blocks ?? [])
   const latestBlocks = useRef(blocks)
   latestBlocks.current = blocks
   const { assets, setAssets } = library
-  const [settings, setSettings] = useState<ComposerSettings>(DEFAULT_SETTINGS)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [hydrated, setHydrated] = useState(false)
+  const [settings, setSettings] = useState<ComposerSettings>(initial?.settings ?? DEFAULT_SETTINGS)
+  const [selectedId, setSelectedId] = useState<string | null>(() => flattenComposerAssets(initial?.blocks ?? [])[0]?.id ?? null)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const workspaceSaveState = saveState === 'error' || library.saveState === 'error' ? 'error' : saveState === 'saving' || library.saveState === 'saving' ? 'saving' : 'saved'
-  const [busy, setBusy] = useState(false)
   const importController = useRef<AbortController | null>(null)
+  const workspaceSaveState = saveState === 'error' || library.saveState === 'error' ? 'error' : importController.current || saveState === 'saving' || library.saveState === 'saving' ? 'saving' : 'saved'
+  const [busy, setBusy] = useState(false)
+  const [slots, setSlots] = useState<Array<File | PhotoBlock>>([])
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null)
-  useEffect(() => () => importController.current?.abort(), [])
+  useEffect(() => () => { importController.current?.abort(); importController.current = null }, [])
   const [photoEditorId, setPhotoEditorId] = useState<string | null>(null)
-  const [panelTab, setPanelTab] = useState<'import' | 'layers' | 'adjust'>('import')
-  const [focusedId, setFocusedId] = useState<string | null>(null)
-  const [sourceCompositionId, setSourceCompositionId] = useState<string | null>(null)
+  const [resourceQuery, setResourceQuery] = useState('')
+  const [panelTab, changeTab] = useState<'import' | 'layers' | 'adjust'>('import')
+  const { stage: stageRef, sidebar, focusedId, focus, reset: resetFocus } = usePreviewFocus<HTMLElement>()
+  const [visitedLayers, setVisitedLayers] = useState(false)
+  const previousTab = useRef(panelTab)
+  const offsets = useRef({ import: 0, layers: 0, adjust: 0 })
+  const [locate, setLocate] = useState<string | null>(null)
+  const setPanelTab = (next: typeof panelTab) => {
+    if (next === panelTab) return
+    offsets.current[panelTab] = sidebar.current?.scrollTop ?? 0
+    if (next === 'layers') setVisitedLayers(true)
+    changeTab(next)
+  }
+  const returning = useRef(false)
+  useLayoutEffect(() => {
+    if (!returning.current) sidebar.current?.scrollTo({ top: offsets.current[panelTab] })
+    returning.current = false
+  }, [panelTab, focusedId])
+  const returnToSheet = () => {
+    returning.current = true
+    setPanelTab(previousTab.current)
+    focus(null)
+  }
+  const [sourceCompositionId, setSourceCompositionId] = useState<string | null>(initial?.sourceCompositionId ?? null)
   const [textPreset, setTextPreset] = useState<Partial<TextStylePreset>>({})
   const [overlayPreset, setOverlayPreset] = useState<Partial<OverlayStylePreset>>({})
   const [prefsReady, setPrefsReady] = useState(false)
-  const stageRef = useRef<HTMLElement>(null)
   const fontState = useTextFonts(textStyles(blocks))
   const measure = useMemo(() => createTextMeasurer(), [fontState.revision])
   const layout = useMemo(() => buildStitchLayout(blocks, settings, measure), [blocks, settings, measure])
   const snapshot = useRef<{ blocks: ComposerBlock[]; settings: ComposerSettings; sourceCompositionId: string | null } | null>(null)
 
   const selected = useMemo(() => findComposerAsset(blocks, selectedId), [blocks, selectedId])
+  const source = assets.find((item) => item.id === (selected?.sourceId ?? selected?.id))
   const selectedRow = useMemo(() => findPhotoRow(blocks, selectedId), [blocks, selectedId])
   const selectedLayer = blocks.find((block) => block.id === selectedId || (block.type === 'photo-row' && block.photos.some((photo) => photo.id === selectedId)))
   const selectedLayerIndex = selectedLayer ? blocks.indexOf(selectedLayer) : -1
@@ -132,21 +157,6 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
   }, [layout, selected])
 
   useEffect(() => {
-    void loadStitchWorkspace(library.projectId)
-      .then(({ draft }) => {
-        if (!draft) { setHydrated(true); return }
-        setBlocks(draft.blocks)
-        setSettings(draft.settings)
-        setSourceCompositionId(draft.sourceCompositionId ?? null)
-        setSelectedId(flattenComposerAssets(draft.blocks)[0]?.id ?? null)
-        setHydrated(true)
-      })
-      .catch(() => onToast({ text: t('stitch.draftReadError'), tone: 'warning' }))
-    // The draft hydrates once; changing UI language must never replace in-progress edits.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onToast])
-
-  useEffect(() => {
     setTextPreset(readTextStylePreset() ?? {})
     setOverlayPreset(readOverlayStylePreset() ?? {})
     setPrefsReady(true)
@@ -163,21 +173,20 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
   }, [textPreset, overlayPreset, prefsReady])
 
   useLayoutEffect(() => {
-    if (!hydrated) return
     snapshot.current = { blocks, settings, sourceCompositionId }
     library.stageDraft({ blocks, settings, sourceCompositionId, updatedAt: Date.now(), schemaVersion: 2 }, library.projectId)
-  }, [blocks, settings, sourceCompositionId, hydrated, library.stageDraft, library.projectId])
+  }, [blocks, settings, sourceCompositionId, library.stageDraft, library.projectId])
 
   useEffect(() => {
-    if (!hydrated) return
     setSaveState('saving')
+    const staged = snapshot.current
     const timer = window.setTimeout(() => {
       void library.persistDraft({ blocks, settings, sourceCompositionId, updatedAt: Date.now(), schemaVersion: 2 }, library.projectId)
-        .then(() => setSaveState('saved'))
+        .then(() => { if (snapshot.current === staged) setSaveState('saved') })
         .catch(() => setSaveState('error'))
     }, 650)
     return () => window.clearTimeout(timer)
-  }, [blocks, settings, sourceCompositionId, hydrated, library.persistDraft, library.projectId])
+  }, [blocks, settings, sourceCompositionId, library.persistDraft, library.projectId])
 
   useEffect(() => {
     return () => {
@@ -186,31 +195,62 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
     }
   }, [])
 
-  useEffect(() => {
-    if (!focusedId) return
-    stageRef.current?.scrollTo({ top: 0 })
-    if (window.matchMedia('(max-width: 900px)').matches) stageRef.current?.scrollIntoView({ block: 'start' })
-  }, [focusedId])
-
   const handleFiles = async (files: File[]) => {
     if (importController.current) return
     const controller = new AbortController(); importController.current = controller
     try {
-      const photos = (await filesToPhotoBlocks(files, { signal: controller.signal, onProgress: setImportProgress })).map((photo) => ({ ...photo, taskId: library.projectId }))
-      if (!photos.length) { if (controller.signal.aborted) onToast({ text: t('import.cancelled'), tone: 'info' }); else onToast({ text: t('stitch.imageReadError'), tone: 'warning' }); return }
-      const layers = photos.map(createLayerFromAsset)
-      setAssets((current) => [...current, ...photos])
-      setBlocks((current) => [...current, ...layers])
-      setSelectedId(layers[0].id)
-      setFocusedId(null)
-      onToast({ text: t('stitch.addedPhotos', { count: photos.length }), tone: 'success' })
-      // Reading stops at unreadable files; say so instead of dropping them silently.
+      let pending: Promise<CaptureDates> | undefined
+      let published = 0
+      if (files.length >= 8) setSlots(files)
+      const append = (group: PhotoBlock[]) => {
+        if (!group.length || controller !== importController.current) return
+        const photos = group.map((photo) => ({ ...photo, taskId: library.projectId }))
+        const layers = photos.map(createLayerFromAsset)
+        setAssets((current) => [...current, ...photos])
+        setBlocks((current) => [...current, ...layers])
+        if (!published) {
+          setSelectedId(layers[0].id)
+          resetFocus()
+        }
+        published += photos.length
+        if (files.length >= 8) setSlots((current) => {
+          const updated = current.slice()
+          for (const photo of photos) updated[photo.importOrder!] = photo
+          return updated
+        })
+      }
+      const photos = await filesToPhotoBlocks(files, {
+        signal: controller.signal, onProgress: setImportProgress, onPendingDates: (dates) => { pending = dates }, onPartial: append,
+      })
+      if (controller !== importController.current) return
+      append(photos.slice(published))
+      if (!photos.length) {
+        if (!controller.signal.aborted) onToast({ text: t('stitch.imageReadError'), tone: 'warning' })
+        return
+      }
+      const batch = photos[0].batchId
+      void pending?.then((dates) => {
+        if (!dates.size) return
+        const stamp = (photo: PhotoBlock) => {
+          const date = photo.batchId === batch && photo.importOrder !== undefined && dates.get(photo.importOrder)
+          return date ? { ...photo, ...date } : photo
+        }
+        // Merge only dates into the latest records. Users may have already edited or removed a photo.
+        setAssets((current) => current.map((item) => item.type === 'photo' ? stamp(item) : item))
+        setBlocks((current) => current.map((item) => item.type === 'photo-row' ? { ...item, photos: item.photos.map(stamp) } : item.type === 'photo' ? stamp(item) : item))
+      })
+      if (controller.signal.aborted) return
       if (photos.length < files.length) {
         onToast({ text: t('stitch.skippedPhotos', { count: files.length - photos.length }), tone: 'warning' })
-      }
+      } else onToast({ text: t('stitch.addedPhotos', { count: photos.length }), tone: 'success' })
     } catch {
       onToast({ text: t('stitch.imageReadError'), tone: 'warning' })
-    } finally { importController.current = null }
+    } finally {
+      importController.current = null
+      setSlots([])
+      setImportProgress((current) => current && (current.failures.length || controller.signal.aborted)
+        ? { ...current, cancelled: controller.signal.aborted } : null)
+    }
   }
 
   /** Inserts a text card at an explicit position; an identical card reuses its resource. */
@@ -225,7 +265,7 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
       return anchor ? insertBlockAfter(current, anchor.id, layer) : [layer, ...current]
     })
     setSelectedId(layer.id)
-    setFocusedId(null)
+    resetFocus()
     setPanelTab('layers')
   }
 
@@ -233,13 +273,15 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
     const layer = createLayerFromAsset(asset)
     setBlocks((current) => [...current, layer])
     setSelectedId(layer.id)
-    setFocusedId(null)
+    resetFocus()
     onToast({ text: t('stitch.assetAdded'), tone: 'success' })
   }
 
   const inspectPart = (id: string, focusId: string) => {
+    if (!focusedId) previousTab.current = panelTab
     setSelectedId(id)
-    setFocusedId(focusId)
+    offsets.current.adjust = 0
+    focus(focusId)
     setPanelTab('adjust')
   }
 
@@ -259,10 +301,13 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
     })
     if (!ok) return
     const previous = blocks
-    setBlocks(isRowPhoto ? removeAssetFromBlocks(blocks, id) : blocks.filter((item) => item.id !== id))
-    if (focusedId === id) setFocusedId(null)
+    const next = isRowPhoto ? removeAssetFromBlocks(blocks, id) : blocks.filter((item) => item.id !== id)
+    const index = blocks.findIndex((item) => item.id === (row?.id ?? id))
+    const neighbor = next[Math.min(index, next.length - 1)]
+    setBlocks(next)
+    if (focusedId && !next.some((item) => item.id === focusedId)) returnToSheet()
     if (photoEditorId === id) setPhotoEditorId(null)
-    if (selectedId === id) setSelectedId(null)
+    if (selectedId === id || row?.id === id) setSelectedId(neighbor?.id ?? null)
     onToast({
       text: t('stitch.layerRemoved', { name: label }),
       tone: 'info',
@@ -289,9 +334,9 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
     setBlocks((current) => current.map((block) => block.id === id && block.type === 'photo-row' ? { ...block, ...patch, type: 'photo-row' } : block))
   }
 
-  const commitOverlay = (overlay: PhotoOverlay) => {
+  const commitOverlay = (overlay: PhotoOverlay, photo: PhotoBlock) => {
     if (!editingPhoto) return
-    updatePhoto(editingPhoto.id, { overlay })
+    updatePhoto(editingPhoto.id, { ...photo, overlay })
     setOverlayPreset(pickOverlayStyle(overlay))
     setPhotoEditorId(null)
   }
@@ -320,7 +365,7 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
     if (!selectedRow) return
     setBlocks((current) => splitPhotoRow(current, selectedRow.id))
     if (selectedId === selectedRow.id) setSelectedId(selectedRow.photos[0].id)
-    if (focusedId === selectedRow.id) setFocusedId(selectedRow.photos[0].id)
+    if (focusedId === selectedRow.id) focus(selectedRow.photos[0].id)
   }
 
   const removeOverlay = () => {
@@ -352,8 +397,9 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
       const composition = target ? { ...created, id: target.id, name: target.name, kind: target.kind, createdAt: target.createdAt, updatedAt: Date.now() } : { ...created, updatedAt: created.createdAt }
       await library.addComposition(composition)
       setSourceCompositionId(composition.id)
+      setResourceQuery('')
       setPanelTab('import')
-      onToast({ text: t(target ? 'resource.updated' : 'resource.saved'), tone: 'success' })
+      onToast({ text: t('flow.stored', { name: composition.name }), tone: 'success' })
     } catch { onToast({ text: t('resource.saveError'), tone: 'warning' }) }
     finally { setBusy(false) }
   }
@@ -371,7 +417,7 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
     setSettings({ ...composition.settings })
     setSourceCompositionId(composition.id)
     setSelectedId(flattenComposerAssets(composition.blocks)[0]?.id ?? null)
-    setFocusedId(null)
+    resetFocus()
     setPhotoEditorId(null)
     setPanelTab('layers')
   }
@@ -402,7 +448,7 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
     setBlocks([])
     setSelectedId(null)
     setPhotoEditorId(null)
-    setFocusedId(null)
+    resetFocus()
     setSourceCompositionId(null)
     setSettings(DEFAULT_SETTINGS)
     onToast({ text: t('stitch.cleared'), tone: 'info' })
@@ -424,13 +470,20 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
           </div>
           {(fontState.loading || fontState.error) && <p role="status" className="font-status">{t(fontState.error ? 'font.error' : 'font.loading')}</p>}
           {blocks.length ? (
-            <StitchPreview layout={layout} background={settings.background} measure={measure} selectedId={selectedId} focusedId={focusedId} onSelect={inspectPart} onFocus={setFocusedId} />
+            <StitchPreview layout={layout} background={settings.background} measure={measure} selectedId={selectedId} focusedId={focusedId} onSelect={inspectPart} onFocus={returnToSheet} />
           ) : (
             <div className="hero-empty">
               <div className="aperture-mark" aria-hidden="true"><span /><span /><span /><span /></div>
               <h2>{t('stitch.heroTitle')}</h2>
               <p>{t('stitch.heroBody')}</p>
-              <button type="button" className="primary-button" onClick={() => setPanelTab('import')}><ImagePlus size={18} /> {t('stitch.openImport')}</button>
+              <button type="button" className="primary-button" onClick={() => {
+                setPanelTab('import')
+                requestAnimationFrame(() => {
+                  const target = sidebar.current?.querySelector<HTMLButtonElement>('.dropzone')
+                  target?.scrollIntoView({ block: 'center' })
+                  target?.focus({ preventScroll: true })
+                })
+              }}><ImagePlus size={18} /> {t('stitch.openImport')}</button>
             </div>
           )}
         </main>
@@ -444,18 +497,26 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
             ))}
           </div>
 
-          <div className="studio-sidebar__content">
-            {importProgress && (!!importController.current || importProgress.failures.length > 0 || importProgress.cancelled) && <div className="import-status" role="status"><p>{t('import.progress', { current: importProgress.current, total: importProgress.total })}</p>{importController.current && <button className="text-button" onClick={() => importController.current?.abort()}>{t('import.cancel')}</button>}{importProgress.cancelled && <p>{t('import.cancelled')}</p>}{importProgress.failures.length > 0 && <details open><summary>{t('import.failed')} ({importProgress.failures.length})</summary><ul>{importProgress.failures.map(({ file, reason }, index) => <li key={index}>{file.name} — {t(reason === 'plugin' ? 'plugins.required' : reason === 'unsupported' ? 'import.unsupported' : 'import.reason')}</li>)}</ul><button className="secondary-button" disabled={!!importController.current} onClick={async () => { try { if (importProgress.failures.some(({ reason }) => reason === 'plugin')) await installPlugin('heic'); await handleFiles(importProgress.failures.map(({ file }) => file)) } catch { onToast({ text: t('plugins.error'), tone: 'warning' }) } }}>{t(importProgress.failures.some(({ reason }) => reason === 'plugin') ? 'plugins.enableHeic' : 'import.retry')}</button></details>}</div>}
-            {panelTab === 'import' && <ResourcePanel library={library} selectedSourceId={selected?.sourceId ?? selected?.id ?? null}
-              onFiles={handleFiles} onText={() => insertTextAt(blocks.length)} onAdd={addAssetToCanvas} onOpen={openComposition}
-              onCover={onCover} onRenameAsset={renameAsset} onToast={onToast} confirm={confirm} />}
+          <div ref={sidebar} className="studio-sidebar__content">
+            {importProgress && (!!importController.current || importProgress.failures.length > 0 || importProgress.cancelled) && <div className="import-status" role="status">{importController.current && <p>{t('import.progress', { current: importProgress.current, total: importProgress.total })} · {t('flow.remaining', { count: importProgress.total - importProgress.current })}</p>}{importController.current && <button className="text-button" onClick={() => importController.current?.abort()}>{t('import.cancel')}</button>}{importProgress.cancelled && <p>{t('import.cancelled')}</p>}{importProgress.failures.length > 0 && <details open><summary>{t('import.failed')} ({importProgress.failures.length})</summary><ul>{importProgress.failures.map(({ file, reason }, index) => <li key={index}>{file.name} — {t(reason === 'plugin' ? 'plugins.required' : reason === 'unsupported' ? 'import.unsupported' : 'import.reason')}</li>)}</ul><button className="secondary-button" disabled={!!importController.current} onClick={async () => { try { if (importProgress.failures.some(({ reason }) => reason === 'plugin')) await installPlugin('heic'); await handleFiles(importProgress.failures.map(({ file }) => file)) } catch { onToast({ text: t('plugins.error'), tone: 'warning' }) } }}>{t(importProgress.failures.some(({ reason }) => reason === 'plugin') ? 'plugins.enableHeic' : 'import.retry')}</button></details>}</div>}
+            {panelTab === 'import' && slots.length > 0 && <div className="import-slots" aria-hidden="true">
+              {slots.map((entry, index) => <span key={index} title={entry.name}>
+                {'blob' in entry && <LazyBlobImage blob={entry.thumbnail ?? entry.blob} />}
+                <small>{index + 1}</small>
+              </span>)}
+            </div>}
+            <Activity mode={panelTab === 'import' ? 'visible' : 'hidden'}>
+            <ResourcePanel library={library} locate={locate} onLocated={() => setLocate(null)} query={resourceQuery} setQuery={setResourceQuery} selectedSourceId={selected?.sourceId ?? selected?.id ?? null}
+              importing={!!importController.current} onFiles={handleFiles} onText={() => insertTextAt(blocks.length)} onAdd={addAssetToCanvas} onOpen={openComposition}
+              onCover={onCover} onRenameAsset={renameAsset} onToast={onToast} confirm={confirm} />
+            </Activity>
             {panelTab === 'import' && <label className="field template-picker"><span className="field__label">{t('template.label')}</span><select value="" onChange={(event) => { const value = event.currentTarget.value as 'title' | 'caption' | 'date'; if (value) insertTextAt(blocks.length, value) }}><option value="">{t('template.label')}</option>{(['title', 'caption', 'date'] as const).map((name) => <option key={name} value={name}>{t(`template.${name}`)}</option>)}</select></label>}
 
-            {panelTab === 'layers' && (
+            {visitedLayers && <Activity mode={panelTab === 'layers' ? 'visible' : 'hidden'}>
               <section className="studio-pane studio-pane--layers" role="tabpanel" aria-label={t('stitch.sequenceAria')}>
                 <div className="panel-heading">
                   <div><h2>{t('stitch.sequence')}</h2><p>{blocks.length ? t('stitch.blockCount', { count: blocks.length }) : t('stitch.startWithPhotos')}</p></div>
-                  <button type="button" className="icon-button" onClick={() => void resetDraft()} aria-label={t('stitch.clearDraft')}><RotateCcw size={18} /></button>
+                  <button type="button" className="icon-button clear-draft" title={t('stitch.clearDraft')} onClick={() => void resetDraft()} aria-label={t('stitch.clearDraft')}><RotateCcw size={18} /></button>
                 </div>
 
                 <LayerList blocks={blocks} selectedId={selectedId} onSelect={setSelectedId} onInspect={(id) => { setSelectedId(id); setPanelTab('adjust') }} onChange={setBlocks} onStyleApply={(asset) => setAssets((current) => saveEditedAsset(current, asset))} onInsert={insertTextAt} onRemove={(id) => void removeCanvasItem(id)} onPair={pairWithNextLayer} />
@@ -467,7 +528,7 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
                   <label className="field"><span className="field__label">{t('stitch.backgroundColor')}</span><input type="color" value={settings.background} onChange={(event) => setSettings({ ...settings, background: event.currentTarget.value })} /></label>
                 </FieldGroup>
               </section>
-            )}
+            </Activity>}
 
             {panelTab === 'adjust' && (
               <section className="studio-pane" role="tabpanel">
@@ -475,7 +536,11 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
                   <div className="adjust-context">
                     <span className="adjust-context__thumb">{selected?.type === 'photo' ? <PhotoThumbnail block={selected} /> : selected?.type === 'text' ? <Type size={23} /> : selectedRow?.photos.map((photo) => <PhotoThumbnail key={photo.id} block={photo} />)}</span>
                     <div><h2>{selectedName}</h2><p>{t('stitch.layerNumber', { number: selectedLayerIndex + 1 })}{selectedRow ? ` · ${t('stitch.photoRow')}${selected?.type === 'photo' ? ` · ${t('stitch.photoNumber', { number: selectedRow.photos.findIndex((photo) => photo.id === selected.id) + 1 })}` : ''}` : ''}</p></div>
-                    {selectedLayer && <button type="button" className="icon-button" aria-label={t('stitch.focusSelection')} onClick={() => setFocusedId(selectedLayer.id)}><Maximize2 size={17} /></button>}
+                    {selectedLayer && <button type="button" className="icon-button" aria-label={t('stitch.focusSelection')} onClick={() => inspectPart(selectedId ?? selectedLayer.id, selectedLayer.id)}><Maximize2 size={17} /></button>}
+                    {selected && <div className="source-link">{source ? <>
+                      <span title={source.displayName || source.originalName}>{source.displayName || (source.type === 'photo' ? source.name : source.text)}</span>
+                      <button type="button" className="text-button" onClick={() => { setLocate(source.id); setPanelTab('import') }}>{t('flow.locate')}</button>
+                    </> : <span>{t('flow.gone')}</span>}</div>}
                     {selectedRow && <div className="adjust-context__photos">{selectedRow.photos.map((photo, index) => <button key={photo.id} type="button" className={selectedId === photo.id ? 'is-active' : ''} onClick={() => setSelectedId(photo.id)}>{index + 1}. {photo.name}</button>)}</div>}
                   </div>
                 ) : <div className="inspector-empty"><SlidersHorizontal size={22} /><p>{t('stitch.selectLayerHint')}</p></div>}
@@ -499,6 +564,12 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
 
                 {selected?.type === 'photo' && (
                   <>
+                    <div className="photo-quick">
+                      <RotateButton turns={selected.turns} onRotate={() => updatePhoto(selected.id, turnPhoto(selected))} />
+                      <button type="button" className="secondary-button" onClick={() => setPhotoEditorId(selected.id)}>
+                        <Type size={17} />{t(selected.overlay ? 'stitch.editPhotoText' : 'stitch.addPhotoText')}
+                      </button>
+                    </div>
                     <FieldGroup title={t('stitch.photoFrame')} actions={<button type="button" className="danger-text" onClick={() => void removeCanvasItem(selected.id)}>{selectedRow ? t('stitch.removeFromRow') : t('stitch.removeFromCanvas')}</button>}>
                       {!selectedRow && (
                         <RangeField label={t('stitch.frameHeight')} value={selected.frameHeight ?? 100} min={45} max={150} suffix="%" onChange={(frameHeight) => updatePhoto(selected.id, { frameHeight })} />
@@ -514,13 +585,6 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
                         {selectedRow && <button type="button" className="text-button" onClick={splitSelectedRow}>{t('stitch.splitRow')}</button>}
                       </div>
                     </FieldGroup>
-                    <FieldGroup title={t('stitch.photoText')}>
-                      {!selected.overlay ? (
-                        <div className="inspector-empty"><p>{t('stitch.photoTextEmpty')}</p><button type="button" className="secondary-button" onClick={() => setPhotoEditorId(selected.id)}><Plus size={17} /> {t('stitch.addPhotoText')}</button></div>
-                      ) : (
-                        <div className="inspector-empty"><p>{t('stitch.photoTextAdded')}</p><button type="button" className="secondary-button" onClick={() => setPhotoEditorId(selected.id)}><Type size={17} /> {t('stitch.editPhotoText')}</button></div>
-                      )}
-                    </FieldGroup>
                   </>
                 )}
 
@@ -533,9 +597,9 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
             {sourceComposition && <p className="save-target">{t('resource.editingNamed', { name: sourceComposition.name })}</p>}
             <div className="save-actions">
               {sourceComposition && (
-                <button type="button" className="secondary-button" onClick={() => void saveLongImage('copy')} disabled={!blocks.length || busy}><CopyPlus size={17} />{t('resource.saveAsNew')}</button>
+                <button type="button" className="secondary-button" onClick={() => void saveLongImage('copy')} disabled={!blocks.length || busy || !!importController.current}><CopyPlus size={17} />{t('resource.saveAsNew')}</button>
               )}
-              <button type="button" className="primary-button" onClick={() => void saveLongImage(sourceComposition ? 'update' : 'copy')} disabled={!blocks.length || busy}>
+              <button type="button" className="primary-button" onClick={() => void saveLongImage(sourceComposition ? 'update' : 'copy')} disabled={!blocks.length || busy || !!importController.current}>
                 <Save size={18} />{busy ? t('resource.saving') : sourceComposition ? t('resource.updateLong') : t('resource.saveLong')}
               </button>
             </div>
@@ -550,7 +614,7 @@ export function StitchTool({ onToast, library, onCover }: StitchToolProps) {
           fallbackOverlay={createPhotoOverlay(t('text.defaultOverlay'), overlayPreset)}
           aspect={editingPlacement ? editingPlacement.width / editingPlacement.height : photoFrameAspect(editingPhoto)}
           frameWidth={editingPlacement?.width ?? settings.width}
-          onCropChange={(patch) => updatePhoto(editingPhoto.id, patch)}
+          naturalFrame={!findPhotoRow(blocks, editingPhoto.id)}
           onCommit={commitOverlay}
           onRemove={removeOverlay}
           onClose={() => setPhotoEditorId(null)}

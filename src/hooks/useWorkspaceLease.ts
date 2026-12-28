@@ -5,20 +5,24 @@ export function useWorkspaceLease() {
   const [state, setState] = useState<'waiting' | 'owned' | 'busy' | 'unsupported'>('waiting')
   useEffect(() => {
     let disposed = false, release: (() => void) | undefined
-    let timer: ReturnType<typeof setTimeout> | undefined, attempts = 0
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
     const lifetime = new Promise<void>((resolve) => { release = resolve })
     if (navigator.locks) {
-      const acquire = () => { void navigator.locks.request('momentss-workspace-writer', { ifAvailable: true }, async (lock) => {
+      // The previous tab can take a while to release its lock on close. Stay queued
+      // while showing the busy notice, and mount editors only after exclusive access.
+      timer = setTimeout(() => setState('busy'), 350)
+      void navigator.locks.request('momentss-workspace-writer', { signal: controller.signal }, async () => {
         if (disposed) return
-        if (!lock) { if (++attempts < 4) timer = setTimeout(acquire, 80); else setState('busy'); return }
-        setState('owned'); await lifetime
-      }).catch(() => { if (!disposed) setState('unsupported') }) }
-      acquire()
+        clearTimeout(timer)
+        setState('owned')
+        await lifetime
+      }).catch(() => { clearTimeout(timer); if (!disposed) setState('unsupported') })
     } else {
       // A non-atomic heartbeat fallback could briefly grant two writers. Do not risk it.
       setState('unsupported')
     }
-    return () => { disposed = true; clearTimeout(timer); release?.() }
+    return () => { disposed = true; controller.abort(); clearTimeout(timer); release?.() }
   }, [])
   return state
 }

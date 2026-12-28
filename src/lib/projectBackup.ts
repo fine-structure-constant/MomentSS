@@ -1,12 +1,16 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import type { ImportedAsset, Project, SavedComposition, StitchDraft } from '../types'
+import type { CoverDraft, ImportedAsset, Project, SavedComposition, StitchDraft } from '../types'
 import { loadSavedCompositions, loadStitchWorkspace, loadToolState, restoreProject } from './storage'
 import { blobReferences, decodeGraph, encodeGraph } from './storageGraph'
 
-interface Package { schema: 1; project: Project; draft: StitchDraft | null; assets: ImportedAsset[]; compositions: SavedComposition[]; grid: unknown }
-export async function createProjectPackage(project: Project): Promise<Blob> {
-  const [workspace, compositions, grid] = await Promise.all([loadStitchWorkspace(project.id), loadSavedCompositions(project.id), loadToolState('grid', project.id)])
-  const graph = await encodeGraph({ schema: 1, project, ...workspace, compositions, grid })
+interface Package { schema: 1; project: Project; draft: StitchDraft | null; assets: ImportedAsset[]; compositions: SavedComposition[]; grid: unknown; cover?: CoverDraft }
+export async function createProjectPackage(project: Project, live?: Pick<Package, 'assets' | 'draft' | 'compositions' | 'cover'> & { grid?: unknown }): Promise<Blob> {
+  const grid = live?.grid ?? await loadToolState('grid', project.id)
+  const workspace = live ?? {
+    ...await loadStitchWorkspace(project.id), compositions: await loadSavedCompositions(project.id),
+    cover: await loadToolState('cover', project.id),
+  }
+  const graph = await encodeGraph({ schema: 1, project, ...workspace, grid })
   const entries: Record<string, Uint8Array> = { 'project.json': strToU8(JSON.stringify(graph.value)) }
   let total = entries['project.json'].length
   for (const [id, blob] of graph.blobs) { total += blob.size; if (total > 256 * 1024 * 1024) throw new Error('backup-budget'); entries[`blobs/${id}`] = new Uint8Array(await blob.arrayBuffer()) }
@@ -45,6 +49,7 @@ export async function readProjectPackage(blob: Blob): Promise<Package> {
   const asset = (item: ImportedAsset) => {
     if (!item || typeof item.id !== 'string' || !['photo', 'text'].includes(item.type)) throw new Error('invalid-asset')
     if ((item.schemaVersion ?? 1) > 2) throw new Error('unsupported-resource')
+    if (item.type === 'photo' && ![0, 1, 2, 3].includes(item.turns ?? 0)) throw new Error('invalid-orientation')
     if (item.type === 'photo' && (!(item.blob instanceof Blob) || !Number.isFinite(item.width) || item.width <= 0 || !Number.isFinite(item.height) || item.height <= 0)) throw new Error('invalid-image')
     if (item.type === 'text' && (typeof item.text !== 'string' || !Number.isFinite(item.fontSize))) throw new Error('invalid-text')
     const text = item.type === 'text' ? item : item.overlay
@@ -58,10 +63,20 @@ export async function readProjectPackage(blob: Blob): Promise<Package> {
   if (new Set(result.assets.map((item) => item.id)).size !== result.assets.length || new Set(result.compositions.map((item) => item.id)).size !== result.compositions.length) throw new Error('duplicate-resource-id')
   if (result.draft) { if ((result.draft.schemaVersion ?? 1) > 2) throw new Error('unsupported-draft'); blocks(result.draft.blocks); settings(result.draft.settings) }
   for (const composition of result.compositions) { blocks(composition.blocks); settings(composition.settings); if ((composition.schemaVersion ?? 1) > 2 || !(composition.thumbnail instanceof Blob) || typeof composition.id !== 'string') throw new Error('invalid-composition'); if (composition.cover) asset(composition.cover.photo) }
+  if (result.cover) {
+    if (typeof result.cover.activeId !== 'string' || !result.cover.edits) throw new Error('invalid-cover')
+    for (const edit of Object.values(result.cover.edits)) {
+      if (!Number.isInteger(edit.insertAt) || !Number.isFinite(edit.spacing) || typeof edit.photoId !== 'string' || typeof edit.background !== 'string') throw new Error('invalid-cover')
+      for (const candidate of Object.values(edit.candidates)) {
+        asset(candidate)
+        if (candidate.type !== 'photo') throw new Error('invalid-cover')
+      }
+    }
+  }
   if (result.grid) {
-    const grid = result.grid as { count: number; size: number; crop: { zoom: number; x: number; y: number }; source?: { blob: Blob; width: number; height: number } }
+    const grid = result.grid as { count: number; size: number; crop: { zoom: number; x: number; y: number }; source?: { blob: Blob; width: number; height: number; turns?: number } }
     if (![4, 6, 9].includes(grid.count) || ![720, 1080, 1440, 2160].includes(grid.size) || !grid.crop || !Number.isFinite(grid.crop.zoom) || grid.crop.zoom < 1 || grid.crop.zoom > 4) throw new Error('invalid-grid')
-    if (grid.source && (!(grid.source.blob instanceof Blob) || grid.source.width <= 0 || grid.source.height <= 0)) throw new Error('invalid-grid')
+    if (grid.source && (!(grid.source.blob instanceof Blob) || grid.source.width <= 0 || grid.source.height <= 0 || ![0, 1, 2, 3].includes(grid.source.turns ?? 0))) throw new Error('invalid-grid')
   }
   return result
 }
@@ -71,6 +86,12 @@ export async function importProjectPackage(blob: Blob, restoredName = 'Restored 
   const ids = new Map(value.compositions.map((item) => [item.id, `composition-${crypto.randomUUID()}`]))
   const compositions = value.compositions.map((item) => ({ ...item, id: ids.get(item.id)!, taskId: id }))
   const draft = value.draft ? { ...value.draft, sourceCompositionId: ids.get(value.draft.sourceCompositionId ?? '') ?? null } : null
-  await restoreProject(project, draft, value.assets.map((item) => ({ ...item, taskId: id })), compositions, value.grid)
+  const cover = value.cover ? {
+    activeId: ids.get(value.cover.activeId) ?? '',
+    edits: Object.fromEntries(Object.entries(value.cover.edits).filter(([key]) => ids.has(key)).map(([key, edit]) => [ids.get(key)!, edit])),
+  } : undefined
+  const grid = value.grid as { sourceId: string } | null
+  if (grid && ids.has(grid.sourceId)) grid.sourceId = ids.get(grid.sourceId)!
+  await restoreProject(project, draft, value.assets.map((item) => ({ ...item, taskId: id })), compositions, value.grid, cover)
   return project
 }

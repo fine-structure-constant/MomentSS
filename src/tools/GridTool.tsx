@@ -1,11 +1,12 @@
+import { quarterTurn, turnCrop } from '../lib/orientation'
 import { installPlugin, pluginErrorId } from '../lib/featurePlugins'
 import { Download, Grid2X2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { downloadBlob, exportGridTiles, fileToSourceImage, inspectImage } from '../lib/canvas'
 import { DEFAULT_CROP } from '../lib/defaults'
 import { gridDimensions } from '../lib/geometry'
-import type { CropState, SourceImage } from '../types'
-import { CropEditor } from '../components/CropEditor'
+import type { GridState } from '../types'
+import { CropEditor, RotateButton } from '../components/CropEditor'
 import { UploadDropzone } from '../components/UploadDropzone'
 import type { ToastMessage } from '../components/StatusToast'
 import type { ResourceLibrary } from '../hooks/useResourceLibrary'
@@ -13,7 +14,6 @@ import { useI18n } from '../i18n'
 import { loadToolState, saveToolState } from '../lib/storage'
 import { exportResource } from '../lib/resourceExport'
 
-interface GridState { source: SourceImage | null; crop: CropState; count: 4 | 6 | 9; size: number; format: 'image/jpeg' | 'image/png'; sourceId: string }
 export function GridTool({ onToast, library }: { onToast: (message: ToastMessage) => void; library: ResourceLibrary }) {
   const { t } = useI18n()
   const [state, setState] = useState<GridState>({ source: null, crop: DEFAULT_CROP, count: 9, size: 1440, format: 'image/jpeg', sourceId: '' })
@@ -24,18 +24,21 @@ export function GridTool({ onToast, library }: { onToast: (message: ToastMessage
   const write = (value: GridState) => { queue.current = queue.current.catch(() => {}).then(() => saveToolState('grid', library.projectId, value)); return queue.current }
   useEffect(() => {
     let active = true
+    const cached = library.getGrid()
+    if (cached) { setState(cached); setReady(true); return }
     void loadToolState<GridState>('grid', library.projectId).then((saved) => { if (active) { if (saved) setState(saved); setReady(true) } }).catch(() => onToast({ text: t('resource.readError'), tone: 'warning' }))
     return () => { active = false }
   }, [])
   useEffect(() => {
     if (!ready) return
+    library.stageGrid(state, library.projectId)
     setTiles([])
-    const timer = setTimeout(() => { void write(state).catch(() => onToast({ text: t('resource.saveError'), tone: 'warning' })) }, 300)
+    const timer = setTimeout(() => { void write(state).catch(library.reportSaveError) }, 300)
     return () => clearTimeout(timer)
   }, [state, ready])
   const canSave = useRef(false); canSave.current = ready
   useEffect(() => { if (ready) return library.registerToolSave(() => write(latest.current)) }, [ready, library.registerToolSave])
-  useEffect(() => () => { if (canSave.current) void write(latest.current).catch(() => {}) }, [])
+  useEffect(() => () => { if (canSave.current) void write(latest.current).catch(library.reportSaveError) }, [])
   const dimensions = useMemo(() => gridDimensions(state.count), [state.count])
   const sources = [...library.assets.filter((item) => item.type === 'photo'), ...library.compositions]
   const choose = async (id: string) => {
@@ -44,7 +47,7 @@ export function GridTool({ onToast, library }: { onToast: (message: ToastMessage
     setBusy(true)
     try {
       const blob = 'blocks' in item ? (await exportResource(item, 'image/png')).blob : item.blob
-      const source = { blob, name: item.displayName || item.name, ...await inspectImage(blob) }
+      const source = { blob, name: item.displayName || item.name, ...('blocks' in item ? await inspectImage(blob) : { width: item.width, height: item.height, turns: item.turns }) }
       setState((value) => ({ ...value, source, sourceId: id, crop: DEFAULT_CROP }))
     } catch { onToast({ text: t('grid.readError'), tone: 'warning' }) } finally { setBusy(false) }
   }
@@ -79,6 +82,9 @@ export function GridTool({ onToast, library }: { onToast: (message: ToastMessage
     <section className="grid-main">{state.source ? <CropEditor source={state.source} crop={state.crop} onChange={(crop) => setState({ ...state, crop })} aspect={dimensions.columns / dimensions.rows} grid={dimensions} title={t('grid.cropTitle')} hint={t('grid.cropHint')} /> : <div className="tool-intro"><Grid2X2 size={30} /><h1>{t('grid.heroTitle')}</h1><p>{t('grid.heroBody')}</p></div>}</section>
     <aside className="grid-actions">
       <label className="field"><span className="field__label">{t('grid.source')}</span><select disabled={busy} value={state.sourceId} onChange={(event) => void choose(event.currentTarget.value)}><option value="">{t('grid.chooseSource')}</option>{sources.map((source) => <option key={source.id} value={source.id}>{source.displayName || source.name}</option>)}</select></label>
+      {state.source && <RotateButton disabled={busy} turns={state.source.turns} onRotate={() => {
+        if (!busy && state.source) setState({ ...state, source: quarterTurn(state.source), crop: turnCrop(state.crop) })
+      }} />}
       <UploadDropzone compact onFiles={handleFiles} label={t('grid.choose')} />
       {pendingHeic && <div className="import-status"><p>{pendingHeic.name} — {t('plugins.required')}</p><button className="secondary-button" disabled={busy} onClick={async () => { try { await installPlugin('heic'); await handleFiles([pendingHeic]) } catch { onToast({ text: t('plugins.error'), tone: 'warning' }) } }}>{t('plugins.enableHeic')}</button></div>}
       <div className="count-picker" aria-label={t('grid.countAria')}>{([4, 6, 9] as const).map((count) => <button type="button" key={count} aria-pressed={state.count === count} className={state.count === count ? 'is-active' : ''} onClick={() => setState({ ...state, count })}><strong>{count}</strong></button>)}</div>

@@ -38,7 +38,7 @@ export function ProjectTabs({ projects, activeId, disabled, onSelect, onClose }:
             if (next >= 0) { event.preventDefault(); const id = projects[next].id; setFocusId(id); buttons.current.get(id)?.focus({ preventScroll: true }); reveal(id) }
             if (event.key === 'Delete') { event.preventDefault(); restoreFocus.current = true; onClose(project) }
           }}><FolderOpen size={15} aria-hidden="true" /><span>{name}</span></button>
-          <button type="button" className="project-tab__close" tabIndex={focusId === project.id ? 0 : -1} aria-label={t('project.closeTab', { name })} title={t('project.closeHint')} disabled={disabled} onClick={() => { restoreFocus.current = true; onClose(project) }}><X size={14} /></button>
+          <button type="button" className="project-tab__close" tabIndex={focusId === project.id ? 0 : -1} aria-label={t('project.closeTab', { name })} title={t('project.closeHint')} disabled={disabled} onClick={() => { restoreFocus.current = true; onClose(project) }}><X size={16} aria-hidden="true" /></button>
         </div>
       })}
     </div>

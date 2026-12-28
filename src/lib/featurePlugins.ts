@@ -1,11 +1,11 @@
-import { emojiAssetPaths } from './emojiInventory'
+import { artworkStyles, catalogData, hasCatalog, installArtwork, readArtwork, removeArtwork, storeCatalog } from './artworkStore'
 import { cacheDownloads } from './cacheDownloads'
 
 import { PLUGIN_IDS, type PluginId } from './featureCatalog'
 export { PLUGIN_IDS, type PluginId } from './featureCatalog'
 export interface PluginPack { files: string[]; bytes: number }
 export interface FeatureManifest { build: string; version: string; core: string[]; files: string[]; plugins: Record<PluginId, PluginPack> }
-export interface PluginState { phase: 'idle' | 'loading' | 'ready' | 'error'; enabled: boolean; completed: number; total: number }
+export interface PluginState { phase: 'idle' | 'loading' | 'ready' | 'error'; enabled: boolean; downloaded?: boolean; quota?: boolean; retry?: number; completed: number; total: number }
 export const PLUGIN_CACHE = 'momentss-plugins-v1'
 const SETTINGS = 'momentss-feature-plugins-v1'
 const preferences: Partial<Record<PluginId, boolean>> = (() => { try { const value = typeof localStorage === 'undefined' ? {} : JSON.parse(localStorage.getItem(SETTINGS) ?? '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {} } catch { return {} } })()
@@ -30,16 +30,16 @@ export async function loadFeature<T>(id: PluginId, loader: () => Promise<T>, key
   if (!isPluginEnabled(id)) throw new PluginRequiredError(id)
   const token = `${id}:${key}`
   if (!modules.has(token)) {
-    publish(id, { phase: 'loading' })
+    if (!installs.has(id)) publish(id, { phase: 'loading' })
     const loading = new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(new PluginRequiredError(id)), 20000)
       Promise.resolve().then(loader).then(resolve, reject).finally(() => clearTimeout(timer))
     })
-    modules.set(token, loading.then((value) => { publish(id, { phase: 'ready' }); return value }).catch(() => { modules.delete(token); publish(id, { phase: 'error' }); throw new PluginRequiredError(id) }))
+    modules.set(token, loading.then((value) => { if (!installs.has(id)) publish(id, { phase: 'ready' }); return value }).catch(() => { modules.delete(token); if (!installs.has(id)) publish(id, { phase: 'error' }); throw new PluginRequiredError(id) }))
   }
   return modules.get(token) as Promise<T>
 }
-const developmentPacks = (): Record<PluginId, PluginPack> => Object.fromEntries(PLUGIN_IDS.map((id) => [id, { files: id === 'font-rounded' ? ['/fonts/MomentRounded-v1.woff2'] : id === 'font-sans' ? ['/fonts/MomentSans-v1.woff2'] : id === 'emoji-twemoji' || id === 'emoji-fluent' ? emojiAssetPaths(id === 'emoji-twemoji' ? 'twemoji-v17' : 'fluent-v1') : [], bytes: 0 }])) as Record<PluginId, PluginPack>
+const developmentPacks = (): Record<PluginId, PluginPack> => Object.fromEntries(PLUGIN_IDS.map((id) => [id, { files: id === 'font-rounded' ? ['/fonts/MomentRounded-v1.woff2'] : id === 'font-sans' ? ['/fonts/MomentSans-v1.woff2'] : artworkStyles[id] ? ['/emoji/' + artworkStyles[id] + '.pack'] : [], bytes: 0 }])) as Record<PluginId, PluginPack>
 export function featureManifest(): Promise<FeatureManifest> {
   if (!import.meta.env.PROD) return Promise.resolve({ build: 'development', version: 'development', core: [], files: [], plugins: developmentPacks() })
   // Older workers cache this path indefinitely. Bind requests to the running entry
@@ -53,26 +53,56 @@ export function featureManifest(): Promise<FeatureManifest> {
   }).catch((error) => { manifestPromise = undefined; throw error })
   return manifestPromise
 }
+/** Check actual storage on reopen. Loading one emoji does not install the whole style. */
+export async function checkDownloads(manifest: FeatureManifest) {
+  const before = states
+  const keys = typeof caches === 'undefined' ? [] : await (await caches.open(PLUGIN_CACHE)).keys()
+  const cached = new Set(keys.map((key) => new URL(key.url).pathname))
+  await Promise.all(PLUGIN_IDS.map(async (id) => {
+    const { files } = manifest.plugins[id], style = artworkStyles[id]
+    const downloaded = id === 'emoji-catalog' ? await hasCatalog() : files.length > 0 && (style ? await readArtwork(style) === files[0] : files.every((path) => cached.has(path)))
+    if (states[id].downloaded === before[id].downloaded && !installs.has(id) && downloaded !== states[id].downloaded) publish(id, { downloaded })
+  }))
+}
+
+export function retryArtwork(id: PluginId) {
+  publish(id, { retry: (states[id].retry ?? 0) + 1, phase: 'idle' })
+}
 export function installPlugin(id: PluginId): Promise<void> {
   if (!installs.has(id)) installs.set(id, (async () => {
-    publish(id, { phase: 'loading', completed: 0 })
+    publish(id, { phase: 'loading', completed: 0, quota: false })
     const { files } = (await featureManifest()).plugins[id]
-    const cache = typeof caches === 'undefined' ? null : await caches.open(PLUGIN_CACHE)
+    const style = artworkStyles[id]
     publish(id, { total: files.length })
-    await cacheDownloads(files, () => cache, (completed) => publish(id, { completed }))
-    setPluginEnabled(id, true); publish(id, { phase: 'ready' })
-  })().catch((error) => { publish(id, { phase: 'error' }); throw error }).finally(() => installs.delete(id)))
+    if (id === 'emoji-catalog') {
+      await catalogData(true)
+    } else if (style) {
+      if (!files[0]?.endsWith('.pack')) throw new Error('artwork-manifest-version')
+      await installArtwork(style, files[0])
+    } else if (files.length) {
+      const cache = await caches.open(PLUGIN_CACHE)
+      await cacheDownloads(files, () => cache, (completed) => publish(id, { completed }))
+    }
+    setPluginEnabled(id, true)
+    publish(id, { phase: 'ready', completed: files.length, downloaded: id === 'emoji-catalog' || files.length > 0 })
+  })().catch((error) => { publish(id, { phase: 'error', quota: error?.name === 'QuotaExceededError' }); throw error }).finally(() => installs.delete(id)))
   return installs.get(id)!
 }
 export async function removePluginDownload(id: PluginId): Promise<void> {
-  const pack = (await featureManifest()).plugins[id]
+  const manifest = await featureManifest()
+  const pack = manifest.plugins[id]
+  const shared = new Set(PLUGIN_IDS.filter((other) => other !== id && states[other].downloaded).flatMap((other) => manifest.plugins[other].files))
+  const style = artworkStyles[id]
+  if (id === 'emoji-catalog') await storeCatalog()
+  if (style) await removeArtwork(style)
   if (typeof caches !== 'undefined') {
     for (const name of await caches.keys()) if (name === PLUGIN_CACHE || /^momentss-[a-f0-9]{16}$/.test(name)) {
       const cache = await caches.open(name)
-      for (const url of pack.files) await cache.delete(url, { ignoreVary: true })
+      const urls = style ? (await cache.keys()).map((key) => new URL(key.url).pathname).filter((url) => url.startsWith('/emoji/' + style + '/')) : pack.files.filter((url) => !shared.has(url))
+      for (const url of urls) await cache.delete(url, { ignoreVary: true })
       await cache.delete('/__offline_ready__')
     }
   }
   for (const token of modules.keys()) if (token.startsWith(id + ':')) modules.delete(token)
-  setPluginEnabled(id, false); publish(id, { phase: 'idle', completed: 0 })
+  setPluginEnabled(id, false); publish(id, { phase: 'idle', completed: 0, downloaded: false })
 }

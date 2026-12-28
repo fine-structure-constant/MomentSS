@@ -1,3 +1,4 @@
+import { workflowTW } from './workflow'
 import { tabsEmojiTW } from './tabsEmoji'
 import { pluginsTW } from './plugins'
 import type { MessageKey } from '../types'
@@ -7,6 +8,7 @@ export const zhTW = {
   ...advancedTW,
   ...pluginsTW,
   ...tabsEmojiTW,
+  ...workflowTW,
   'layer.insertAfter': '在所選圖層後插入文字',
   'layer.insertBefore': '在此圖層前插入',
   'layer.duplicate': '複製圖層',

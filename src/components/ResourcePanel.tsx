@@ -1,4 +1,5 @@
-import { Download, Eye, Frame, Image as ImageIcon, LayoutGrid, Pencil, Plus, Search, Trash2, Type } from 'lucide-react'
+import { usePreviewFocus } from '../hooks/usePreviewFocus'
+import { Download, Eye, Frame, Image as ImageIcon, CheckSquare, Pencil, Plus, Search, Trash2, Type } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ComposerBlock, ImportedAsset, SavedComposition } from '../types'
 import type { ResourceLibrary } from '../hooks/useResourceLibrary'
@@ -39,7 +40,8 @@ function resourceKindLabel(resource: Resource, t: (key: MessageKey) => string): 
 /** Every piece of text the resource actually renders, for the detail card. */
 function resourceText(resource: Resource): string {
   if ('blocks' in resource) {
-    return resource.blocks.flatMap((block) => {
+    const blocks = resource.cover ? [resource.cover.photo, ...resource.blocks] : resource.blocks
+    return blocks.flatMap((block) => {
       if (block.type === 'text') return [block.text]
       if (block.type === 'photo') return block.overlay?.text ? [block.overlay.text] : []
       return block.photos.flatMap((photo) => photo.overlay?.text ? [photo.overlay.text] : [])
@@ -49,7 +51,12 @@ function resourceText(resource: Resource): string {
   return resource.overlay?.text ?? ''
 }
 
-const COLUMN_ICON = { 2: 14, 3: 15, 4: 16 } as const
+function ColumnIcon({ count }: { count: number }) {
+  const width = (24 - (count - 1) * 2) / count
+  return <svg width="19" height="16" viewBox="0 0 24 20" fill="currentColor" aria-hidden="true">
+    {Array.from({ length: count }, (_, i) => <rect key={i} x={i * (width + 2)} y="1" width={width} height="18" rx="1.2" />)}
+  </svg>
+}
 
 const KIND_LABELS: Record<ResourceKind, MessageKey> = {
   all: 'resource.filterAll',
@@ -61,6 +68,11 @@ const KIND_LABELS: Record<ResourceKind, MessageKey> = {
 interface ResourcePanelProps {
   library: ResourceLibrary
   selectedSourceId: string | null
+  locate: string | null
+  onLocated: () => void
+  importing: boolean
+  query: string
+  setQuery: (query: string) => void
   onFiles: (files: File[]) => Promise<void>
   onText: () => void
   onAdd: (asset: ImportedAsset) => void
@@ -72,14 +84,13 @@ interface ResourcePanelProps {
 }
 
 export function ResourcePanel({
-  library, selectedSourceId, onFiles, onText, onAdd, onOpen, onCover, onRenameAsset, onToast, confirm,
+  library, selectedSourceId, locate, onLocated, importing, query, setQuery, onFiles, onText, onAdd, onOpen, onCover, onRenameAsset, onToast, confirm,
 }: ResourcePanelProps) {
   const { t, locale } = useI18n()
   const [busy, setBusy] = useState(false)
   const [exportProgress, setExportProgress] = useState('')
   const [detailId, setDetailId] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  // The panel unmounts whenever another tab is opened, so the view mode is restored from storage.
+  const [dragging, setDragging] = useState(false)
   const [view, setView] = useState(() => ({ kind: 'all' as ResourceKind, columns: 3, sort: 'imported-desc' as ResourceSort, group: 'imported' as DateGrouping, ...readResourceView() }))
   const [managing, setManaging] = useState(false)
   const [checked, setChecked] = useState<string[]>([])
@@ -94,13 +105,6 @@ export function ResourcePanel({
     window.addEventListener('focus', refresh)
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh) }
   }, [])
-
-  useEffect(() => {
-    if (!library.lastSavedId) return
-    const card = [...(panel.current?.querySelectorAll<HTMLElement>('[data-composition-id]') ?? [])].find((item) => item.dataset.compositionId === library.lastSavedId)
-    card?.scrollIntoView({ block: 'center' })
-    if (card) library.clearSavedFocus()
-  }, [library.lastSavedId, library.clearSavedFocus])
 
   const name = (resource: Resource) => resourceName(resource, t('stitch.blankText'))
   // Derived from the library so renaming or editing keeps the open card in sync; a deleted
@@ -131,6 +135,24 @@ export function ResourcePanel({
   const sortedItems = sortResources([...visibleAssets, ...visibleSaved], view.sort, locale)
   const groupOf = (resource: Resource) => dateGroup(resourceDate(resource, view.group === 'captured' ? 'captured' : 'imported'), now)
   const items = view.group === 'none' ? sortedItems : DATE_GROUPS.flatMap((group) => sortedItems.filter((item) => groupOf(item) === group))
+  const target = library.lastSavedId ?? locate
+  const hiddenTarget = !!target && !items.some((item) => item.id === target)
+  const reveal = () => { setQuery(''); setView((current) => ({ ...current, kind: 'all' })) }
+  useEffect(() => {
+    if (!target) return
+    if (hiddenTarget) {
+      if (library.lastSavedId) reveal()
+      else panel.current?.querySelector('.locate-note')?.scrollIntoView({ block: 'center' })
+      return
+    }
+    const card = [...(panel.current?.querySelectorAll<HTMLElement>('[data-resource-id]') ?? [])].find((item) => item.dataset.resourceId === target)
+    if (!card) return
+    card.scrollIntoView({ block: 'center' })
+    card.querySelector<HTMLElement>('.resource-tile__open')?.focus({ preventScroll: true })
+    card.animate([{ outline: '3px solid #168695', outlineOffset: '2px' }, { outline: '3px solid transparent', outlineOffset: '2px' }], { duration: 2000 })
+    if (library.lastSavedId) library.clearSavedFocus()
+    onLocated()
+  }, [target, hiddenTarget, library.lastSavedId])
   const filtered = items.length
   const searching = !!normalized || view.kind !== 'all'
   const toggleChecked = (id: string) => setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
@@ -165,6 +187,7 @@ export function ResourcePanel({
       const { zipSync } = await import('fflate')
       const archive = zipSync(entries, { level: 0 })
       downloadBlob(new Blob([new Uint8Array(archive)], { type: 'application/zip' }), `MomentSS-${new Date().toISOString().slice(0, 10)}.zip`)
+      onToast({ text: t('flow.download'), tone: 'success' })
     } catch (error) { onToast({ text: t(error instanceof Error && error.message === 'export-budget' ? 'bulk.limit' : 'resource.exportError'), tone: 'warning' }) }
     finally { setBusy(false); setExportProgress('') }
   }
@@ -259,7 +282,7 @@ export function ResourcePanel({
 
   const thumbnail = (resource: Resource) => {
     if ('blocks' in resource) return <LazyBlobImage blob={resource.thumbnail} />
-    if (resource.type === 'photo') return <LazyBlobImage blob={resource.thumbnail ?? resource.blob} />
+    if (resource.type === 'photo') return <LazyBlobImage turns={resource.turns} blob={resource.thumbnail ?? resource.blob} />
     // The text itself sits under the thumbnail, so the tile only needs the card glyph.
     return <Type size={24} />
   }
@@ -302,14 +325,32 @@ export function ResourcePanel({
     onClick={() => setRenaming({ id: resource.id, value: name(resource) })}
   ><Pencil size={13} /></button>
 
-  return <section ref={panel} className="studio-pane studio-pane--import" role="tabpanel">
+  return <section ref={panel} className={`studio-pane studio-pane--import${dragging ? ' is-dragging' : ''}`} role="tabpanel"
+    onDragOver={(event) => {
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      if (!importing) setDragging(true)
+    }}
+    onDragLeave={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+    }}
+    onDrop={(event) => {
+      setDragging(false)
+      if (event.defaultPrevented || !event.dataTransfer.files.length) return
+      event.preventDefault()
+      if (!importing) void onFiles(Array.from(event.dataTransfer.files))
+    }}>
     <div className="panel-heading"><div><h2>{t('stitch.addContent')}</h2><p>{t('upload.private')}</p></div></div>
     <div className="import-actions">
-      <UploadDropzone compact multiple onFiles={onFiles} label={t('stitch.addPhotos')} />
+      <UploadDropzone compact multiple busy={importing} onFiles={onFiles} label={t('stitch.addPhotos')} />
       <button type="button" className="secondary-button compact-action" onClick={onText}><Type size={17} />{t('stitch.textCard')}</button>
     </div>
 
     <div className="resource-toolbar">
+      {hiddenTarget && <div className="locate-note" role="status">{t('flow.filtered')}
+        <button type="button" className="text-button" onClick={reveal}>{t('flow.reveal')}</button>
+        <button className="icon-button" aria-label={t('common.close')} onClick={onLocated}>×</button>
+      </div>}
       <label className="search-field">
         <Search size={15} aria-hidden="true" />
         <span className="visually-hidden">{t('resource.searchLabel')}</span>
@@ -331,8 +372,8 @@ export function ResourcePanel({
         <div className="segmented resource-columns" role="group" aria-label={t('resource.columnsLabel')}>
           {RESOURCE_COLUMNS.map((value) => (
             <button key={value} type="button" className={view.columns === value ? 'is-active' : ''} aria-pressed={view.columns === value}
-              aria-label={t('resource.columnsValue', { count: value })}
-              onClick={() => setView((current) => ({ ...current, columns: value }))}><LayoutGrid size={COLUMN_ICON[value as keyof typeof COLUMN_ICON]} /></button>
+              aria-label={t('resource.columnsValue', { count: value })} title={t('resource.columnsValue', { count: value })}
+              onClick={() => setView((current) => ({ ...current, columns: value }))}><ColumnIcon count={value} /></button>
           ))}
         </div>
       </div>
@@ -340,10 +381,14 @@ export function ResourcePanel({
         <label className="field"><span className="field__label">{t('sort.label')}</span><select value={view.sort} onChange={(event) => { const sort = event.currentTarget.value as ResourceSort; setView((current) => ({ ...current, sort })) }}>{RESOURCE_SORTS.map((sort) => <option key={sort} value={sort}>{t(`sort.${sort}`)}</option>)}</select></label>
         <label className="field"><span className="field__label">{t('dates.basis')}</span><select value={view.group} onChange={(event) => { const group = event.currentTarget.value as DateGrouping; setView((current) => ({ ...current, group })) }}>{(['none', 'imported', 'captured'] as const).map((group) => <option key={group} value={group}>{t(`dates.${group}`)}</option>)}</select></label>
       </div>
-      <div className="resource-manage-actions"><button type="button" className="secondary-button" aria-pressed={managing} onClick={() => { setManaging((value) => !value); setChecked([]) }}>{t(managing ? 'common.done' : 'bulk.manage')}</button><button type="button" className="text-button" disabled={busy || !library.assets.length} onClick={() => void bulkRemove(library.assets.map((item) => item.id), true)}>{t('bulk.clear')}</button></div>
+      <div className="resource-manage-actions">
+        <span className="resource-toolbar__count">{t('resource.matchCount', { count: filtered })}</span>
+        <button type="button" className="secondary-button" aria-pressed={managing} onClick={() => { setManaging((value) => !value); setChecked([]) }}><CheckSquare size={15} />{t(managing ? 'common.done' : 'bulk.manage')}</button>
+        <button type="button" className="icon-button clear-assets" title={t('bulk.clear')} aria-label={t('bulk.clear')}
+          disabled={busy || !library.assets.length} onClick={() => void bulkRemove(library.assets.map((item) => item.id), true)}><Trash2 size={16} /></button>
+      </div>
       {managing && <div className="resource-bulk-bar"><label><input type="checkbox" checked={!!items.length && items.every((item) => checked.includes(item.id))} onChange={(event) => setChecked(event.currentTarget.checked ? items.map((item) => item.id) : [])} />{t('bulk.selectFiltered', { count: items.length })}</label><span role="status">{exportProgress || t('bulk.selected', { count: selectedIds.length })}</span><div>{(['image/png', 'image/jpeg'] as const).map((format) => <button key={format} type="button" className="secondary-button" disabled={busy || !selectedIds.length} onClick={() => void bulkExport(format)}>{t('bulk.export', { format: format === 'image/png' ? 'PNG' : 'JPG' })}</button>)}<button type="button" className="danger-button" disabled={busy || !selectedIds.length} onClick={() => void bulkRemove(selectedIds)}>{t('bulk.delete')}</button></div></div>}
       {managing && <button type="button" className="secondary-button" disabled={busy || !selectedAssets.length} onClick={() => selectedAssets.forEach(onAdd)}>{t('bulk.addOrdered', { count: selectedAssets.length })}</button>}
-      <p className="resource-toolbar__count">{t('resource.matchCount', { count: filtered })}</p>
     </div>
 
     {items.length ? (
@@ -353,23 +398,26 @@ export function ResourcePanel({
           const isText = !('blocks' in resource) && resource.type === 'text'
           const text = resourceText(resource)
           const primary = actions(resource).primary
+          const ActionIcon = isComposition ? Pencil : Plus
           return <Fragment key={resource.id}>
           {view.group !== 'none' && (index === 0 || groupOf(items[index - 1]) !== groupOf(resource)) && <h3 className="resource-date-heading">{t(`dates.${groupOf(resource)}`)}<span>{items.filter((item) => groupOf(item) === groupOf(resource)).length}</span></h3>}
           <div
             className={`resource-tile ${managing ? 'is-managing' : ''} ${isText ? 'resource-tile--text' : ''} ${isComposition ? 'resource-tile--collage' : ''} ${!isComposition && selectedSourceId === resource.id ? 'is-selected' : ''}`}
+            data-resource-id={resource.id}
+            data-checked={managing && checked.includes(resource.id) || undefined}
             data-composition-id={isComposition ? resource.id : undefined}
           >
             {managing && <input className="resource-tile__check" type="checkbox" aria-label={t('bulk.selectNamed', { name: name(resource) })} checked={checked.includes(resource.id)} onChange={() => toggleChecked(resource.id)} />}
             <button type="button" className="resource-tile__open" aria-label={t('resource.selectForAdjust', { name: name(resource) })} title={name(resource)} onClick={() => openResource(resource)}>
               <span className="resource-tile__thumb">{thumbnail(resource)}</span>
+              <span className="resource-tile__name" title={name(resource)}>{name(resource)}</span>
+              <span className="resource-tile__date" title={resource.capturedLocalTime && resource.capturedOffsetMinutes === undefined ? t('dates.noZone') : undefined}>{resourceDate(resource, view.group === 'captured' ? 'captured' : 'imported') ? new Date(resourceDate(resource, view.group === 'captured' ? 'captured' : 'imported')!).toLocaleDateString(locale, { month: 'short', day: 'numeric' }) : t('dates.unknown')}</span>
+              {text && <span className="resource-tile__text" title={text}>{text}</span>}
             </button>
-            <span className="resource-tile__name" title={name(resource)}>{name(resource)}</span>
-            <span className="resource-tile__date" title={resource.capturedLocalTime && resource.capturedOffsetMinutes === undefined ? t('dates.noZone') : undefined}>{resourceDate(resource, view.group === 'captured' ? 'captured' : 'imported') ? new Date(resourceDate(resource, view.group === 'captured' ? 'captured' : 'imported')!).toLocaleDateString(locale, { month: 'short', day: 'numeric' }) : t('dates.unknown')}</span>
             <span className="resource-tile__caption">
-              <button type="button" className="resource-tile__add" onClick={primary.run}><Plus size={13} />{primary.label}</button>
+              <button type="button" className="resource-tile__add" onClick={primary.run} title={primary.label} aria-label={primary.label}><ActionIcon size={14} /><span>{primary.label}</span></button>
               <button type="button" className="resource-tile__eye" aria-label={t('resource.viewDetails', { name: name(resource) })} title={t('resource.view')} onClick={() => setDetailId(resource.id)}><Eye size={14} /></button>
             </span>
-            {text && <p className="resource-tile__text" title={text}>{text}</p>}
           </div></Fragment>
         })}
       </div>
@@ -417,7 +465,7 @@ interface ResourceDetailProps {
  */
 function ResourceDetail({ resource, busy, locale, primaryLabel, onPrimary, coverLabel, onCoverAction, onClose, onRemove, onRename, nameRow, renameTrigger, exports }: ResourceDetailProps) {
   const { t } = useI18n()
-  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const { stage, focusedId, focus: setFocusedId } = usePreviewFocus<HTMLDivElement>()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const dialog = useRef<HTMLElement>(null)
   const close = useRef<HTMLButtonElement>(null)
@@ -462,7 +510,7 @@ function ResourceDetail({ resource, busy, locale, primaryLabel, onPrimary, cover
       </header>
 
       <div className="resource-detail__body">
-        <div className="resource-detail__stage">
+        <div ref={stage} className="resource-detail__stage">
           <StitchPreview layout={layout} background={composition.cover?.background ?? composition.settings.background} measure={measure} selectedId={selectedId} focusedId={focusedId} onSelect={(id, focus) => { setSelectedId(id); setFocusedId(focus) }} onFocus={(id) => { setFocusedId(id); if (!id) close.current?.focus() }} />
         </div>
 

@@ -65,8 +65,7 @@
 }
 
 :root[data-theme='meridian'] :is(.project-manager, .studio-tabs, .layer-toolbar, .inspector-empty) { background: var(--meridian-recess); }
-:root[data-theme='meridian'] .project-tab { border-radius: var(--meridian-radius) var(--meridian-radius) 0 0; background: var(--pool-pale); }
-:root[data-theme='meridian'] :is(.project-tab.is-active, .project-tab:hover, .studio-tabs button.is-active) { background: var(--paper); }
+:root[data-theme='meridian'] .studio-tabs button.is-active { background: var(--paper); }
 :root[data-theme='meridian'] .studio-tabs button.is-active { border-bottom-color: var(--coral-dark); }
 
 :root[data-theme='meridian'] :is(

@@ -1,5 +1,6 @@
+import { useDisclosure } from '../hooks/useDisclosure'
 import { PluginPanel } from './PluginPanel'
-import { Archive, Copy, Pencil, Plus, X } from 'lucide-react'
+import { Archive, Copy, Folders, Pencil, Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ResourceLibrary } from '../hooks/useResourceLibrary'
 import type { ToastMessage } from './StatusToast'
@@ -14,7 +15,7 @@ import type { Project } from '../types'
 export function ProjectManager({ library, onToast }: { library: ResourceLibrary; onToast: (toast: ToastMessage) => void }) {
   const { t } = useI18n()
   const { confirm, dialog } = useConfirmDialog()
-  const [open, setOpen] = useState(false)
+  const { open, setOpen, toggle, id: panelId } = useDisclosure()
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -38,10 +39,10 @@ export function ProjectManager({ library, onToast }: { library: ResourceLibrary;
   return <div className="project-manager">
     <ProjectTabs projects={visibleProjects(library.projects)} activeId={library.projectId} disabled={busy || library.switching || !library.ready} onSelect={(id) => void perform(() => library.switchProject(id))} onClose={closeTab} />
     <button type="button" className="icon-button" aria-label={t('project.create')} title={t('project.create')} disabled={busy || library.switching || !library.ready} onClick={() => void perform(() => library.createProject(t('project.newName', { number: library.projects.length + 1 })))}><Plus size={18} /></button>
-    <div className="project-manager__tools"><button type="button" className="text-button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{t('project.manage')}</button>
+    <div className="project-manager__tools"><button type="button" className="text-button" {...toggle}><Folders size={16} aria-hidden="true" />{t('project.manage')}</button>
     <OfflinePanel library={library} /><PluginPanel /></div>
-    {open && active && <div className="project-manager__panel">
-      <div className="panel-heading"><strong>{t('project.manage')}</strong><button type="button" className="icon-button" aria-label={t('common.close')} onClick={() => setOpen(false)}><X size={16} /></button></div>
+    {open && active && <div id={panelId} className="project-manager__panel">
+      <div className="panel-heading"><strong>{t('project.manage')}</strong><button type="button" className="icon-button" aria-label={t('common.close')} onClick={() => { setOpen(false); toggle.ref.current?.focus() }}><X size={16} /></button></div>
       {renaming ? <form className="project-rename" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void perform(async () => { await library.updateProject({ ...active, name: name.trim().slice(0, 80), updatedAt: Date.now() }); setRenaming(false) }) }}><input autoFocus aria-label={t('project.name')} value={name} maxLength={80} onChange={(event) => setName(event.currentTarget.value)} /><button className="secondary-button" type="submit" disabled={busy || !name.trim()}>{t('common.done')}</button></form>
         : <button type="button" className="secondary-button" onClick={() => { setRenaming(true); setName(label(active)) }}><Pencil size={16} />{t('project.rename')}</button>}
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void perform(async () => {

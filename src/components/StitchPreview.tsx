@@ -1,3 +1,4 @@
+import { imageStyle } from '../lib/orientation'
 import { ArrowLeft, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
 import { useEffect, useRef, type CSSProperties } from 'react'
 import { useObjectUrl } from '../hooks/useObjectUrl'
@@ -50,10 +51,7 @@ function PhotoContent({ placement, measure }: { placement: PhotoPlacement; measu
   const { ref, visible } = useVisibility()
   const url = useObjectUrl(visible ? photo.blob : null)
   return <span ref={ref} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-    {url && <img className="structured-photo" src={url} alt="" decoding="async" style={{
-      width: `${photo.width / crop.sw * 100}%`, height: `${photo.height / crop.sh * 100}%`,
-      left: `${-crop.sx / crop.sw * 100}%`, top: `${-crop.sy / crop.sh * 100}%`,
-    }} />}
+    {url && <img className="structured-photo" src={url} alt="" decoding="async" style={imageStyle(photo, crop)} />}
     {photo.overlay && <Overlay overlay={photo.overlay} width={width} height={height} measure={measure} />}
   </span>
 }
@@ -63,6 +61,7 @@ export function PhotoPlacementPreview({ placement, measure }: { placement: Photo
 }
 
 interface PreviewProps {
+  cover?: { id: string; index: number; onInsert: (index: number) => void }
   layout: StitchLayout
   background: string
   measure: TextMeasure
@@ -72,7 +71,7 @@ interface PreviewProps {
   onFocus: (id: string | null) => void
 }
 
-export function StitchPreview({ layout, background, measure, selectedId, focusedId, onSelect, onFocus }: PreviewProps) {
+export function StitchPreview({ layout, background, measure, selectedId, focusedId, onSelect, onFocus, cover }: PreviewProps) {
   const { t } = useI18n()
   const focusedIndex = layout.items.findIndex((item) => item.block.id === focusedId)
   const focused = focusedIndex >= 0 ? layout.items[focusedIndex] : null
@@ -80,7 +79,7 @@ export function StitchPreview({ layout, background, measure, selectedId, focused
   useEffect(() => { if (focusedId) backRef.current?.focus({ preventScroll: true }) }, [focusedId])
   useEffect(() => {
     if (!focused) return
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('[role="dialog"]')) onFocus(null) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('[role="dialog"], [role="alertdialog"]')) onFocus(null) }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [focused, onFocus])
@@ -89,7 +88,7 @@ export function StitchPreview({ layout, background, measure, selectedId, focused
   const renderItem = (item: StitchLayoutItem, overview: boolean) => {
     const block = item.block
     const selected = block.id === selectedId || item.photos.some(({ photo }) => photo.id === selectedId)
-    return <div key={block.id} data-preview-layer={block.id} className={`structured-item ${selected ? 'is-selected' : ''}`} style={{
+    return <div key={block.id} data-preview-layer={block.id} data-cover={cover?.id === block.id || undefined} className={`structured-item ${selected ? 'is-selected' : ''}`} style={{
       position: overview ? 'absolute' : 'relative',
       left: overview ? `${item.x / layout.width * 100}%` : undefined,
       top: overview ? `${item.y / layout.height * 100}%` : undefined,
@@ -127,7 +126,15 @@ export function StitchPreview({ layout, background, measure, selectedId, focused
       </> : <p><Maximize2 size={14} />{t('stitch.previewHint')}</p>}
     </div>
     {focused ? <div className="focused-sheet" style={{ background }}><h3>{name(focused)}</h3>{renderItem(focused, false)}</div>
-      : <div className="structured-sheet" style={{ background, aspectRatio: `${layout.width} / ${layout.height}` }}>{layout.items.map((item) => renderItem(item, true))}</div>}
+      : <div className="structured-sheet" style={{ background, aspectRatio: `${layout.width} / ${layout.height}` }}> {layout.items.map((item) => renderItem(item, true))}
+          {cover && layout.items.map((item, index) => {
+            const active = index === cover.index
+            const y = index <= cover.index ? item.y : item.y + item.height
+            return <button key={'insert-' + index} className="cover-insert" type="button" aria-pressed={active}
+              style={{ top: `${y / layout.height * 100}%` }} onClick={() => cover.onInsert(index)}
+              aria-label={t('flow.insert', { number: index + 1 })}><span>{active ? '✓' : '+'} {index + 1}</span></button>
+          })}
+        </div>}
   </div>
 }
 

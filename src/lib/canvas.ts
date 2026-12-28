@@ -1,3 +1,4 @@
+import { drawOriented } from './orientation'
 import { pluginErrorId } from './featurePlugins'
 import type {
   ComposerBlock,
@@ -11,7 +12,7 @@ import type {
 import { clamp, computeCropRect, fitCanvasSize, gridDimensions } from './geometry'
 import { buildStitchLayout, createTextMeasurer, layoutPhotoOverlay, type StitchLayout } from './stitchLayout'
 import { isImportableImage, prepareImageFile } from './imageImport'
-import { readPhotoMetadata } from './photoMetadata'
+import { readCaptureDates, type CaptureDates } from './photoMetadata'
 import { ensureBlockFonts } from './fonts'
 import type { TextRun } from './richText'
 import { loadedEmoji } from './emojiArt'
@@ -188,7 +189,7 @@ async function drawPhotoFrame(
   context.beginPath()
   context.rect(x, y, width, height)
   context.clip()
-  context.drawImage(loaded.source, crop.sx, crop.sy, crop.sw, crop.sh, x, y, width, height)
+  drawOriented(context, loaded.source, block, crop, x, y, width, height)
   if (block.overlay) drawPhotoOverlay(context, block.overlay, x, y, width, height, scale)
   context.restore()
   loaded.close()
@@ -272,6 +273,7 @@ export async function renderCropPreview(
   targetAspect: number,
   requestedWidth: number,
   grid?: { columns: number; rows: number },
+  signal?: AbortSignal,
 ): Promise<void> {
   const targetHeight = requestedWidth / targetAspect
   canvas.width = requestedWidth
@@ -279,8 +281,9 @@ export async function renderCropPreview(
   const context = canvas.getContext('2d')
   if (!context) throw new Error('当前浏览器无法创建图片画布')
   const loaded = await loadImage(source.blob)
+  if (signal?.aborted) { loaded.close(); return }
   const rect = computeCropRect(source.width, source.height, targetAspect, crop)
-  context.drawImage(loaded.source, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, canvas.width, canvas.height)
+  drawOriented(context, loaded.source, source, rect, 0, 0, canvas.width, canvas.height)
   loaded.close()
 
   if (grid) {
@@ -337,17 +340,10 @@ export async function exportGridTiles(
       canvas.height = tileSize
       const context = canvas.getContext('2d')
       if (!context) continue
-      context.drawImage(
-        loaded.source,
-        rect.sx + (rect.sw / columns) * column,
-        rect.sy + (rect.sh / rows) * row,
-        rect.sw / columns,
-        rect.sh / rows,
-        0,
-        0,
-        tileSize,
-        tileSize,
-      )
+      drawOriented(context, loaded.source, source, {
+        sx: rect.sx + rect.sw / columns * column, sy: rect.sy + rect.sh / rows * row,
+        sw: rect.sw / columns, sh: rect.sh / rows,
+      }, 0, 0, tileSize, tileSize)
       blobs.push(await canvasToBlob(canvas, options.format ?? 'image/jpeg', 0.94))
     }
   }
@@ -378,47 +374,101 @@ export function downloadBlob(blob: Blob, fileName: string): void {
 }
 
 export interface ImportProgress { current: number; total: number; failures: Array<{ file: File; reason: 'unsupported' | 'decode' | 'plugin' }>; cancelled: boolean }
-export async function filesToPhotoBlocks(files: File[], options: { signal?: AbortSignal; onProgress?: (progress: ImportProgress) => void } = {}): Promise<PhotoBlock[]> {
-  const photos: PhotoBlock[] = []
+export async function filesToPhotoBlocks(files: File[], options: {
+  signal?: AbortSignal
+  onProgress?: (progress: ImportProgress) => void
+  onPendingDates?: (dates: Promise<CaptureDates>) => void
+  onPartial?: (photos: PhotoBlock[]) => void
+} = {}): Promise<PhotoBlock[]> {
+  const photos: Array<PhotoBlock | undefined> = []
   const batchId = crypto.randomUUID()
+  const importedAt = Date.now()
+  const dates = readCaptureDates(files, options.signal)
   const progress: ImportProgress = { current: 0, total: files.length, failures: [], cancelled: false }
-  options.onProgress?.({ ...progress })
-  for (const [index, file] of files.entries()) {
-    if (options.signal?.aborted) { progress.cancelled = true; break }
-    try {
-    if (!await isImportableImage(file)) { progress.failures.push({ file, reason: 'unsupported' }); continue }
-    const metadata = await readPhotoMetadata(file)
-    const blob = await prepareImageFile(file)
-    const dimensions = await inspectImage(blob)
-    photos.push({
-      id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      type: 'photo',
-      schemaVersion: 2,
-      name: file.name,
-      blob,
-      width: dimensions.width,
-      height: dimensions.height,
-      ...metadata,
-      thumbnail: await makeThumbnail(blob).catch(() => undefined),
-      batchId,
-      importOrder: index,
-    })
-    } catch (error) { progress.failures.push({ file, reason: pluginErrorId(error) ? 'plugin' : 'decode' }) }
-    finally { progress.current = index + 1; options.onProgress?.({ ...progress, failures: [...progress.failures] }) }
+  const report = () => options.onProgress?.({ ...progress, failures: [...progress.failures] })
+  report()
+  let next = 0, cursor = 0, emitted = 0, lastPaint = 0
+  let lastReport = 0
+  const done = new Set<number>()
+  // Workers may finish out of order. Only publish contiguous runs and never mutate published records.
+  const publish = () => {
+    if (!options.onPartial || files.length < 8) return
+    while (done.has(cursor)) cursor++
+    if (cursor <= emitted || (emitted && cursor - emitted < 8 && performance.now() - lastPaint < 260)) return
+    const group = photos.slice(emitted, cursor).filter((item): item is PhotoBlock => !!item)
+    if (!group.length) return
+    options.onPartial(group)
+    emitted = cursor
+    lastPaint = performance.now()
   }
-  progress.cancelled ||= !!options.signal?.aborted
-  options.onProgress?.({ ...progress, failures: [...progress.failures] })
-  return photos
+  const worker = async () => {
+    while (next < files.length && !options.signal?.aborted) {
+      const index = next++, file = files[index]
+      try {
+        if (!await isImportableImage(file)) {
+          progress.failures.push({ file, reason: 'unsupported' })
+          continue
+        }
+        const image = await inspectAndThumbnail(await prepareImageFile(file))
+        photos[index] = {
+          id: 'photo-' + crypto.randomUUID(), type: 'photo', schemaVersion: 2, name: file.name,
+          ...image, originalName: file.name, fileModifiedAt: file.lastModified > 0 ? file.lastModified : undefined,
+          importedAt, batchId, importOrder: index,
+        }
+      } catch (error) {
+        progress.failures.push({ file, reason: pluginErrorId(error) ? 'plugin' : 'decode' })
+      } finally {
+        done.add(index)
+        publish()
+        progress.current++
+        // Avoid reconciling both sidebars on every decoded file in a large batch.
+        if (!options.onPartial || files.length < 8 || lastPaint > lastReport || performance.now() - lastReport > 260) {
+          report()
+          lastReport = performance.now()
+        }
+      }
+    }
+  }
+  // Keep full-resolution bitmaps bounded, including on memory-constrained phones.
+  const memory = typeof navigator !== 'undefined' && (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+  const serial = (memory && memory <= 2) || files.some((file) => /hei[cf]/i.test(file.type) || /\.(heic|heif|hif|heics|heifs)$/i.test(file.name))
+  await Promise.all(serial ? [worker()] : [worker(), worker()])
+  progress.cancelled = !!options.signal?.aborted
+  report()
+  // Give local EXIF reads a short head start, but never hold the canvas for a slow extension.
+  const ready = options.onPendingDates
+    ? await Promise.race([dates, new Promise<null>((resolve) => setTimeout(() => resolve(null), 150))])
+    : await dates
+  if (!ready || (emitted && options.onPendingDates)) options.onPendingDates?.(dates)
+  else for (const [index, date] of ready) if (photos[index]) photos[index] = { ...photos[index]!, ...date }
+  return photos.filter((photo): photo is PhotoBlock => !!photo)
+}
+
+async function inspectAndThumbnail(blob: Blob) {
+  const loaded = await loadImage(blob)
+  try {
+    const { width, height } = loaded
+    const thumbnail = await thumbnailFromImage(loaded).catch(() => undefined)
+    return { blob, width, height, thumbnail }
+  } finally { loaded.close() }
+}
+
+async function thumbnailFromImage(loaded: LoadedImage): Promise<Blob> {
+  const ratio = Math.min(1, 256 / Math.max(loaded.width, loaded.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(loaded.width * ratio))
+  canvas.height = Math.max(1, Math.round(loaded.height * ratio))
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(loaded.source, 0, 0, canvas.width, canvas.height)
+  return canvasToBlob(canvas, 'image/jpeg', .8)
 }
 
 export async function makeThumbnail(blob: Blob): Promise<Blob> {
   const loaded = await loadImage(blob)
-  try {
-    const ratio = Math.min(1, 256 / Math.max(loaded.width, loaded.height))
-    const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(loaded.width * ratio)); canvas.height = Math.max(1, Math.round(loaded.height * ratio))
-    const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(loaded.source, 0, 0, canvas.width, canvas.height)
-    return canvasToBlob(canvas, 'image/jpeg', .8)
-  } finally { loaded.close() }
+  try { return await thumbnailFromImage(loaded) }
+  finally { loaded.close() }
 }
 
 export async function fileToSourceImage(file: File): Promise<SourceImage> {

@@ -1,3 +1,4 @@
+import { workflowEN } from './workflow'
 import { tabsEmojiEN } from './tabsEmoji'
 import { pluginsEN } from './plugins'
 import type { MessageKey } from '../types'
@@ -7,6 +8,7 @@ export const en = {
   ...advancedEN,
   ...pluginsEN,
   ...tabsEmojiEN,
+  ...workflowEN,
   'layer.insertAfter': 'Insert text after the selected layer',
   'layer.insertBefore': 'Insert before this layer',
   'layer.duplicate': 'Duplicate layer',

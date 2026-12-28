@@ -1,7 +1,7 @@
 export const advancedCN = {
   'lease.unsupported': '请通过 HTTPS 在新版浏览器中打开，以启用安全的本地编辑与保存。',
   'art.style': 'Emoji 风格', 'art.native': '原生（随设备）', 'art.twemoji-v17': 'Twemoji 扁平', 'art.fluent-v1': 'Fluent 彩色',
-  'art.note': '常用表情素材在本机提供；未收录表情使用系统字形。Apple 设备的原生模式使用其系统字体。',
+  'art.note': '输入框显示系统表情。所选画风用于表情面板、预览和导出，未收录的表情保留系统字形。',
   'art.missing': '此风格未收录：{{emoji}}，这些表情将使用系统字形。',
   'backup.export': '导出可编辑项目包', 'backup.import': '从项目包恢复为新任务', 'backup.invalid': '项目包格式、版本或完整性无效，原任务未被修改。',
   'backup.done': '项目包已恢复到新任务。', 'backup.failed': '项目包处理失败，请检查文件或可用存储空间。', 'backup.name': '恢复的任务',
@@ -16,7 +16,7 @@ export const advancedCN = {
 } as const
 export const advancedEN: Record<keyof typeof advancedCN, string> = {
   'lease.unsupported': 'Open over HTTPS in a current browser to enable safe local editing and saving.',
-  'art.style': 'Emoji style', 'art.native': 'Native (device font)', 'art.twemoji-v17': 'Twemoji flat', 'art.fluent-v1': 'Fluent color', 'art.note': 'Common artwork is served locally; missing emoji use device glyphs. Native mode uses Apple system glyphs on Apple devices.', 'art.missing': 'Not in this pack: {{emoji}}. Device glyphs will be used.',
+  'art.style': 'Emoji style', 'art.native': 'Native (device font)', 'art.twemoji-v17': 'Twemoji flat', 'art.fluent-v1': 'Fluent color', 'art.note': 'The picker, preview and export use this style. The text field and unsupported emoji use device glyphs.', 'art.missing': 'Not in this pack: {{emoji}}. Device glyphs will be used.',
   'backup.export': 'Export editable project', 'backup.import': 'Restore package as a new task', 'backup.invalid': 'Invalid package format, version or integrity. Your original task was preserved.', 'backup.done': 'Project restored as a new task.', 'backup.failed': 'Could not process the package. Check the file or available storage.', 'backup.name': 'Restored task',
   'storage.usage': 'Site storage: about {{used}} MB / {{quota}} MB quota', 'storage.compact': 'Clean unused image data', 'storage.compacted': 'Removed {{count}} unreferenced items. Existing work is preserved.',
   'lease.wait': 'Opening local workspace…', 'lease.busy': 'Another tab is editing this workspace. Close it and reopen here to prevent conflicting saves.', 'lease.retry': 'Reopen workspace',
@@ -27,7 +27,7 @@ export const advancedEN: Record<keyof typeof advancedCN, string> = {
 }
 export const advancedTW: Record<keyof typeof advancedCN, string> = {
   'lease.unsupported': '請透過 HTTPS 在新版瀏覽器中開啟，以啟用安全的本機編輯與儲存。',
-  'art.style': 'Emoji 風格', 'art.native': '原生（隨裝置）', 'art.twemoji-v17': 'Twemoji 扁平', 'art.fluent-v1': 'Fluent 彩色', 'art.note': '常用表情素材由本機提供；未收錄表情使用系統字形。Apple 裝置的原生模式使用其系統字型。', 'art.missing': '此風格未收錄：{{emoji}}，這些表情將使用系統字形。',
+  'art.style': 'Emoji 風格', 'art.native': '原生（隨裝置）', 'art.twemoji-v17': 'Twemoji 扁平', 'art.fluent-v1': 'Fluent 彩色', 'art.note': '輸入框顯示系統表情。所選風格用於表情面板、預覽和匯出，未收錄的表情保留系統字形。', 'art.missing': '此風格未收錄：{{emoji}}，這些表情將使用系統字形。',
   'backup.export': '匯出可編輯專案包', 'backup.import': '從專案包還原為新任務', 'backup.invalid': '專案包格式、版本或完整性無效，原任務未被修改。', 'backup.done': '專案包已還原到新任務。', 'backup.failed': '專案包處理失敗，請檢查檔案或可用儲存空間。', 'backup.name': '還原的任務',
   'storage.usage': '本站已用約 {{used}} MB / 可用額度 {{quota}} MB', 'storage.compact': '清理未被參照的圖片資料', 'storage.compacted': '已清理 {{count}} 項無參照資料；現有作品不變。',
   'lease.wait': '正在開啟本機工作區…', 'lease.busy': '此工作區正在另一個分頁編輯。請關閉該分頁，再重新開啟，避免互相覆寫。', 'lease.retry': '重新開啟工作區',
