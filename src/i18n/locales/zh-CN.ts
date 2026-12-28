@@ -220,6 +220,8 @@ export const zhCN = {
   'app.noUpload': '照片不上传',
   'app.draftLocal': '草稿自动保存在此浏览器',
   'language.label': '界面语言',
+  'theme.label': '界面主题',
+  'theme.classic': '经典',
   'tool.stitch': '长图排版',
   'tool.stitchShort': '长图',
   'tool.cover': '封面置中',

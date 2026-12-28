@@ -216,6 +216,7 @@ export const zhTW = {
   'meta.description': '在瀏覽器本機完成長圖拼接、封面置中與朋友圈切圖。',
   'app.home': '留白拼圖首頁', 'app.brand': '留白拼圖', 'app.tagline': '把旅途，排成一張長長的故事', 'app.tools': '圖片工具',
   'app.localOnly': '僅在本機處理', 'app.noUpload': '照片不上傳', 'app.draftLocal': '草稿自動儲存在此瀏覽器', 'language.label': '介面語言',
+  'theme.label': '介面主題', 'theme.classic': '經典',
   'tool.stitch': '長圖排版', 'tool.stitchShort': '長圖', 'tool.cover': '封面置中', 'tool.coverShort': '封面', 'tool.grid': '九宮格', 'tool.gridShort': '切圖',
   'upload.default': '拖入照片，或選擇檔案', 'upload.formats': '支援 JPG、PNG、WebP、AVIF、HEIC / HEIF', 'upload.private': '圖片不會離開此裝置',
   'text.content': '文字內容', 'text.font': '字型', 'text.fontRounded': '清朗圓體', 'text.fontSans': '現代黑體', 'text.fontSerif': '人文宋體', 'text.fontHand': '旅行手札',

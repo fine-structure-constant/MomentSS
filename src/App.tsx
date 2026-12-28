@@ -1,4 +1,4 @@
-import { GalleryVerticalEnd, Grid2X2, Languages, ShieldCheck, SquareDashed } from 'lucide-react'
+import { GalleryVerticalEnd, Grid2X2, Languages, Palette, ShieldCheck, SquareDashed } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { StatusToast, type ToastMessage } from './components/StatusToast'
 import { CoverTool } from './tools/CoverTool'
@@ -9,6 +9,7 @@ import { useI18n, type MessageKey } from './i18n'
 import { useResourceLibrary } from './hooks/useResourceLibrary'
 import { ProjectManager } from './components/ProjectManager'
 import { useWorkspaceLease } from './hooks/useWorkspaceLease'
+import { applyUiTheme, readUiTheme, rememberUiTheme, type UiTheme } from './lib/uiTheme'
 
 const TOOLS: Array<{ id: ToolId; label: MessageKey; short: MessageKey; icon: typeof GalleryVerticalEnd }> = [
   { id: 'stitch', label: 'tool.stitch', short: 'tool.stitchShort', icon: GalleryVerticalEnd },
@@ -18,6 +19,7 @@ const TOOLS: Array<{ id: ToolId; label: MessageKey; short: MessageKey; icon: typ
 
 function App() {
   const { locale, setLocale, t } = useI18n()
+  const [theme, setTheme] = useState(readUiTheme)
   const [activeTool, setActiveTool] = useState<ToolId>('stitch')
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const [coverCompositionId, setCoverCompositionId] = useState<string | null>(null)
@@ -25,6 +27,12 @@ function App() {
 
   const showToast = useCallback((message: ToastMessage) => setToast(message), [])
   const library = useResourceLibrary(showToast)
+
+  function changeTheme(next: UiTheme) {
+    setTheme(next)
+    applyUiTheme(next)
+    rememberUiTheme(next)
+  }
 
   useEffect(() => {
     if (!toast) return
@@ -64,6 +72,14 @@ function App() {
 
         <div className="header-actions">
           <div className="local-badge"><ShieldCheck aria-hidden="true" size={17} /><span>{t('app.localOnly')}</span></div>
+          <label className="theme-select">
+            <Palette aria-hidden="true" size={17} />
+            <span className="visually-hidden">{t('theme.label')}</span>
+            <select value={theme} onChange={(event) => changeTheme(event.currentTarget.value as UiTheme)}>
+              <option value="classic">{t('theme.classic')}</option>
+              <option value="meridian">Meridian</option>
+            </select>
+          </label>
           <label className="language-select">
             <Languages aria-hidden="true" size={17} />
             <span className="visually-hidden">{t('language.label')}</span>

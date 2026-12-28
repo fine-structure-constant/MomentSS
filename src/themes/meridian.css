@@ -1,0 +1,134 @@
+/* Adapted from tranSSlater's Meridian theme. Artwork colors are set by the tools. */
+:root[data-theme='meridian'] {
+  --stage: #eae7de;
+  --paper: #f2f0e8;
+  --ink: #272d2b;
+  --muted: #565e57;
+  --line: #c6c8bb;
+  --line-strong: #aaaea0;
+  --coral: #c74c2d;
+  --coral-dark: #a93c21;
+  --coral-pale: #f4e3dc;
+  --pool: #aaaea0;
+  --pool-deep: #395b76;
+  --pool-pale: #dcded2;
+  --navy: #334f61;
+  --navy-deep: #233b4a;
+  --citrus: #c7a467;
+  --success: #526349;
+  --shadow: 0 16px 42px rgba(60, 71, 51, .22);
+  --shadow-small: 0 6px 18px rgba(60, 71, 51, .12);
+  --meridian-recess: #e2dfd4;
+  --meridian-control: #faf8f1;
+  --meridian-screen: #111f23;
+  --meridian-screen-ink: #e6e8dd;
+  --meridian-screen-muted: #a1afaa;
+  --meridian-stripe-blue: #4c6370;
+  --meridian-stripe-olive: #83886a;
+  --meridian-radius: 4px;
+  color: var(--ink);
+  background: var(--stage);
+}
+
+:root[data-theme='meridian'] .app-shell::before {
+  position: fixed;
+  z-index: 71;
+  inset: 0 0 auto;
+  height: 4px;
+  content: '';
+  pointer-events: none;
+  background: linear-gradient(90deg,
+    var(--meridian-stripe-blue) 0 40%, var(--meridian-stripe-olive) 40% 65%,
+    var(--citrus) 65% 85%, var(--coral) 85% 100%);
+}
+
+:root[data-theme='meridian'] .app-rail {
+  background: var(--meridian-recess);
+  box-shadow: inset -1px 0 var(--line-strong);
+}
+
+:root[data-theme='meridian'] .brand__mark { grid-template: 15px / repeat(4, 4px); gap: 2px; width: 22px; height: 15px; }
+:root[data-theme='meridian'] .brand__mark i { border-radius: 0; background: var(--meridian-stripe-blue); }
+:root[data-theme='meridian'] .brand__mark i:nth-child(2) { background: var(--meridian-stripe-olive); }
+:root[data-theme='meridian'] .brand__mark i:nth-child(3) { background: var(--citrus); }
+:root[data-theme='meridian'] .brand__mark i:nth-child(4) { background: var(--coral); }
+
+:root[data-theme='meridian'] .app-header { background: var(--stage); }
+:root[data-theme='meridian'] .local-badge { color: var(--success); }
+:root[data-theme='meridian'] .privacy-ribbon { color: var(--success); background: var(--pool-pale); }
+:root[data-theme='meridian'] .tool-tabs button { border-radius: var(--meridian-radius); }
+:root[data-theme='meridian'] .tool-tabs button:hover:not(.is-active) { background: var(--pool-pale); }
+:root[data-theme='meridian'] .tool-tabs button.is-active {
+  color: var(--meridian-screen-ink);
+  background: var(--meridian-screen);
+  box-shadow: inset 0 -2px var(--coral);
+}
+
+:root[data-theme='meridian'] :is(.project-manager, .studio-tabs, .layer-toolbar, .inspector-empty) { background: var(--meridian-recess); }
+:root[data-theme='meridian'] .project-tab { border-radius: var(--meridian-radius) var(--meridian-radius) 0 0; background: var(--pool-pale); }
+:root[data-theme='meridian'] :is(.project-tab.is-active, .project-tab:hover, .studio-tabs button.is-active) { background: var(--paper); }
+:root[data-theme='meridian'] .studio-tabs button.is-active { border-bottom-color: var(--coral-dark); }
+
+:root[data-theme='meridian'] :is(
+  .studio-sidebar__footer, .cover-composer__sources, .cover-composer__settings, .cover-save-actions,
+  .project-manager__panel, .plugin-panel, .offline-panel, .resource-detail, .photo-text-modal,
+  .resource-tile, .resource-tile__text, .layer-row, .layer-row__menu, .studio-pane .sequence-item,
+  .studio-pane .dropzone, .emoji-picker
+) { background: var(--paper); }
+
+:root[data-theme='meridian'] :is(.resource-tile__thumb, .resource-tile--text .resource-tile__thumb, .layer-row__thumb) { background: var(--meridian-recess); }
+:root[data-theme='meridian'] :is(.layer-row.is-selected, .studio-pane .sequence-item.is-selected) { border-color: var(--pool-deep); background: var(--pool-pale); }
+
+:root[data-theme='meridian'] :is(
+  .language-select, .theme-select, .secondary-button, .icon-button, .icon-toggle, .segmented button,
+  .field select, .field input:not([type='range'], [type='checkbox'], [type='radio']), .field textarea,
+  .search-field, .basic-text-editor textarea, .basic-text-formats :is(select, input),
+  .rich-editor__formats :is(select, input), .rich-editor__tools button, .emoji-trigger,
+  .emoji-picker__header input, .emoji-picker__more, .advanced-editor-action, .resource-export-actions button,
+  .resource-tile__add, .resource-tile__eye, .cover-options button, .count-picker button
+) { background-color: var(--meridian-control); border-radius: var(--meridian-radius); }
+
+:root[data-theme='meridian'] :is(.basic-text-editor textarea.editor-light-text, .icon-toggle.is-active, .segmented button.is-active,
+  .icon-button:hover, .secondary-button:hover:not(:disabled), .resource-tile__add:hover, .resource-tile__eye:hover,
+  .rich-editor__tools button[aria-pressed='true'], .cover-options button[aria-pressed='true'], .count-picker button.is-active
+) { background-color: var(--pool-pale); }
+
+:root[data-theme='meridian'] .primary-button {
+  border-color: var(--coral-dark);
+  border-radius: var(--meridian-radius);
+  color: #fff9ed;
+  background: var(--coral-dark);
+  box-shadow: none;
+}
+
+:root[data-theme='meridian'] .primary-button:hover:not(:disabled) { border-color: #8a3220; background: #8a3220; }
+:root[data-theme='meridian'] :is(button, a, input, textarea, select):focus-visible,
+:root[data-theme='meridian'] :is(.language-select, .theme-select):focus-within { outline-color: var(--pool-deep); }
+:root[data-theme='meridian'] :is(.photo-text-modal, .confirm-dialog, .resource-detail, .plugin-panel, .offline-panel, .studio-pane .dropzone) { border-radius: var(--meridian-radius); }
+
+/* The instrument screen is the area around the preview, including its own controls. */
+:root[data-theme='meridian'] :is(.canvas-stage, .cover-composer__stage, .grid-main, .photo-text-canvas) {
+  color: var(--meridian-screen-ink);
+  background: var(--meridian-screen);
+  scrollbar-color: #46565a var(--meridian-screen);
+}
+
+:root[data-theme='meridian'] :is(.hero-empty h2, .cover-composer__empty) { color: var(--meridian-screen-ink); }
+:root[data-theme='meridian'] :is(
+  .canvas-stage__topline, .hero-empty > p, .preview-toolbar, .cover-composer__empty p,
+  .cover-composer__stage > .panel-heading p, .grid-main .tool-intro p,
+  .grid-main .crop-editor__controls :is(p, .field__label, .field__note),
+  :is(.canvas-stage, .cover-composer__stage) .font-status
+) { color: var(--meridian-screen-muted); }
+:root[data-theme='meridian'] :is(.aperture-mark span, .structured-hit.is-selected::after) { border-color: var(--citrus); }
+:root[data-theme='meridian'] .structured-item.is-selected { outline-color: var(--citrus); }
+:root[data-theme='meridian'] .canvas-stage__topline { font-family: Consolas, "Microsoft YaHei UI", "PingFang SC", sans-serif; }
+:root[data-theme='meridian'] :is(.preview-toolbar, .grid-main .crop-editor__controls) .text-button { color: var(--meridian-screen-ink); }
+:root[data-theme='meridian'] :is(.preview-toolbar, .grid-main .crop-editor__controls) .text-button:hover { color: var(--citrus); }
+:root[data-theme='meridian'] :is(.canvas-stage, .cover-composer__stage, .grid-main, .photo-text-canvas) :focus-visible { outline-color: var(--citrus); }
+:root[data-theme='meridian'] :is(.cover-composer__stage .secondary-button, .grid-main .secondary-button, .preview-navigation .icon-button) { color: var(--ink); }
+
+@media (max-width: 900px) {
+  :root[data-theme='meridian'] .app-rail { box-shadow: inset 0 1px var(--line-strong); }
+  :root[data-theme='meridian'] .photo-text-modal { border-radius: 0; }
+}
