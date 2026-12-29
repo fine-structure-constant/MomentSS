@@ -9,11 +9,15 @@ test('task tabs preserve drafts, support keyboard navigation and close with undo
   await page.getByRole('button', { name: '新建排版任务', exact: true }).click()
   await page.getByRole('button', { name: '新建排版任务', exact: true }).click()
   await expect(tabs.getByRole('tab')).toHaveCount(3)
-  const lastId = (await selected.getAttribute('data-project-id'))!
+  const last = tabs.getByRole('tab').last()
+  await expect(last).toHaveAttribute('aria-selected', 'true')
+  const lastId = (await last.getAttribute('data-project-id'))!
   const first = tabs.getByRole('tab', { name: '原工作区', exact: true })
-  await first.click(); await expect(page.locator('.resource-tile')).toHaveCount(1)
+  await first.click()
+  await expect(page.locator('.resource-tile')).toHaveCount(1)
+  await expect(first).toBeEnabled()
   await first.press('End')
-  await expect(tabs.getByRole('tab').last()).toBeFocused()
+  await expect(last).toBeFocused()
   await expect(first).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Enter')
   await expect(selected).toHaveAttribute('data-project-id', lastId)

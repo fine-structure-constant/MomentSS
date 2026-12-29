@@ -101,7 +101,8 @@ test('photo editor fits landscape and a reduced keyboard viewport with large typ
     for (const selector of ['.photo-text-preview', '.photo-text-modal__footer .primary-button']) {
       const target = page.locator(selector)
       await expect(target).toBeInViewport({ ratio: 0.99 })
-      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      // Account for subpixel rounding when Chromium reports the layout box.
+      expect((await target.boundingBox())!.height, selector).toBeGreaterThanOrEqual(44 - 0.01)
     }
   }
 })
